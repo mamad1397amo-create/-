@@ -444,7 +444,7 @@ export function MediaGalleryView({ inventory, onSetInventoryImage, onToast }: Me
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="جستجو نام فایل یا سنگ..."
+              placeholder="جستجوی نام فایل یا سنگ..."
               className="w-full rounded-md border border-[#E5E3DD] bg-white pr-9 pl-3 py-2 text-xs text-[#1C1B19] placeholder:text-[#9A958B] focus:border-[#1F4E46] focus:outline-none"
             />
           </div>

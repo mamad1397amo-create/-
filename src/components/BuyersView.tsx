@@ -165,7 +165,7 @@ export function BuyersView({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="جستجو نام خریدار، محصول موردنیاز یا شهر..."
+              placeholder="جستجوی نام خریدار، محصول موردنیاز یا شهر..."
               className="w-full rounded-md border border-[#E5E3DD] bg-white pr-9 pl-3 py-2 text-sm text-[#1C1B19] placeholder:text-[#9A958B] focus:border-[#1F4E46] focus:outline-none"
             />
           </div>

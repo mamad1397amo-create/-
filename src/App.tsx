@@ -18,6 +18,7 @@ import {
   Moon,
   ReceiptText,
   Search,
+  Send,
   Settings,
   Sun,
   Trash2,
@@ -96,6 +97,7 @@ import { ExcelView } from './components/ExcelView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { CalculatorView } from './components/CalculatorView';
 import { SettingsView } from './components/SettingsView';
+import { ContactView } from './components/ContactView';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { LiveClock } from './components/LiveClock';
@@ -113,6 +115,7 @@ const NAV_META: Record<NavSection, { title: string; subtitle: string }> = {
   calculator: { title: 'ماشین‌حساب تجارت سنگ', subtitle: 'محاسبه متراژ، وزن تقریبی محموله، بهای تمام‌شده، سود و قیمت صادراتی' },
   excel: { title: 'خروجی و ورود اکسل', subtitle: 'دریافت فایل اکسل ۵ برگ فارسی یا بارگذاری لیست‌های قدیمی' },
   settings: { title: 'تنظیمات و انتشار', subtitle: 'نصب و ارسال نسخه اندروید، iOS و ویندوز، انتشار در گوگل پلی و کافه بازار، سربرگ و پشتیبان' },
+  contact: { title: 'ارتباط با ما', subtitle: 'پشتیبانی، پیشنهادها و ارتباط مستقیم با سازندگان از طریق تلگرام' },
 };
 
 const VALID_SECTIONS = new Set<NavSection>([
@@ -128,6 +131,7 @@ const VALID_SECTIONS = new Set<NavSection>([
   'calculator',
   'excel',
   'settings',
+  'contact',
 ]);
 
 function readInitialSection(): NavSection {
@@ -1111,6 +1115,7 @@ function CrmWorkspace({
     { id: 'calculator', label: 'ماشین‌حساب سنگ', icon: Calculator },
     { id: 'excel', label: 'خروجی و ورود اکسل', icon: FileSpreadsheet },
     { id: 'settings', label: 'تنظیمات و انتشار', icon: Settings },
+    { id: 'contact', label: 'ارتباط با ما', icon: Send },
   ];
 
   const meta = NAV_META[section];
@@ -1469,7 +1474,7 @@ function CrmWorkspace({
               className="inline-flex items-center gap-2 rounded-md border border-[#E5E3DD] bg-white px-3 py-2 text-xs text-[#66625A] hover:text-[#1C1B19] hover:bg-[#F7F6F3] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Search className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">جستجو در کل CRM</span>
+              <span className="hidden md:inline">جستجوی کل CRM</span>
             </button>
             <div className="hidden sm:block">
               <PWAInstallButton compact />
@@ -1647,6 +1652,10 @@ function CrmWorkspace({
               onRestoreBackup={handleRestoreBackup}
               onToast={pushToast}
             />
+          )}
+
+          {section === 'contact' && (
+            <ContactView onToast={pushToast} />
           )}
         </main>
       </div>

@@ -24,7 +24,8 @@ export type NavSection =
   | 'gallery'
   | 'calculator'
   | 'excel'
-  | 'settings';
+  | 'settings'
+  | 'contact';
 
 export interface BaseEntity {
   id: string;

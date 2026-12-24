@@ -178,7 +178,7 @@ export function AuthGate({ onEnterLocalMode, theme = 'light', onChangeTheme }: A
                   <Mail className="h-4 w-4 text-[#1F4E46]" />
                   حساب ابری (ایمیل و رمز عبور)
                 </span>
-                <div className="inline-flex bg-[#ECE9E2] p-0.5 rounded">
+                <div className="inline-flex shrink-0 bg-[#ECE9E2] p-0.5 rounded">
                   <button
                     type="button"
                     onClick={() => {
@@ -186,7 +186,7 @@ export function AuthGate({ onEnterLocalMode, theme = 'light', onChangeTheme }: A
                       setError('');
                       setNotice('');
                     }}
-                    className={`px-3 py-1 text-xs rounded cursor-pointer transition-colors ${
+                    className={`px-3 py-1 text-xs rounded cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                       authTab === 'login' ? 'bg-white text-[#1C1B19] font-medium' : 'text-[#66625A]'
                     }`}
                   >
@@ -199,7 +199,7 @@ export function AuthGate({ onEnterLocalMode, theme = 'light', onChangeTheme }: A
                       setError('');
                       setNotice('');
                     }}
-                    className={`px-3 py-1 text-xs rounded cursor-pointer transition-colors ${
+                    className={`px-3 py-1 text-xs rounded cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                       authTab === 'signup' ? 'bg-white text-[#1C1B19] font-medium' : 'text-[#66625A]'
                     }`}
                   >
@@ -308,10 +308,19 @@ export function AuthGate({ onEnterLocalMode, theme = 'light', onChangeTheme }: A
                 اطلاعات شما در حالت محلی روی همین دستگاه ذخیره می‌شود و هر زمان با ورود به حساب ابری می‌توانید همه داده‌ها را با یک کلیک همگام کنید.
               </span>
             </div>
-            <p className="pt-2 border-t border-[#E5E3DD] text-[11px] text-[#8C877D]">
-              سازندگان: <span className="text-[#1C1B19] font-medium">محمد عموتقی</span> و{' '}
-              <span className="text-[#1C1B19] font-medium">آرمان براهیمی</span>
-            </p>
+            <div className="pt-2 border-t border-[#E5E3DD] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8C877D]">
+              <span className="notranslate" translate="no">
+                سازندگان: محمد عموتقی و آرمان براهیمی
+              </span>
+              <a
+                href="https://t.me/MuhammdMira"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-[#1F4E46] hover:underline whitespace-nowrap"
+              >
+                ارتباط با ما در تلگرام
+              </a>
+            </div>
           </div>
         </div>
 
