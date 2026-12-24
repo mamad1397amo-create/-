@@ -863,6 +863,21 @@ export function SettingsView({
           </div>
         )}
       </section>
+
+      <section className="bg-white border border-[#E5E3DD] p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-[#1C1B19]">درباره سامانه سنگ‌نگار</h3>
+            <p className="mt-1 text-xs text-[#66625A] leading-relaxed">
+              سامانه مدیریت ارتباط با مشتری و معاملات سنگ طبیعی با پشتیبانی از حالت آفلاین، تاریخ شمسی، هشدارهای ساعتی و گالری فایل.
+            </p>
+          </div>
+          <div className="text-xs text-[#66625A] sm:text-left shrink-0">
+            <div>سازندگان:</div>
+            <div className="mt-0.5 font-semibold text-[#1C1B19]">محمد عموتقی و آرمان براهیمی</div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

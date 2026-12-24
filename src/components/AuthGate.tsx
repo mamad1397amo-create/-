@@ -308,6 +308,10 @@ export function AuthGate({ onEnterLocalMode, theme = 'light', onChangeTheme }: A
                 اطلاعات شما در حالت محلی روی همین دستگاه ذخیره می‌شود و هر زمان با ورود به حساب ابری می‌توانید همه داده‌ها را با یک کلیک همگام کنید.
               </span>
             </div>
+            <p className="pt-2 border-t border-[#E5E3DD] text-[11px] text-[#8C877D]">
+              سازندگان: <span className="text-[#1C1B19] font-medium">محمد عموتقی</span> و{' '}
+              <span className="text-[#1C1B19] font-medium">آرمان براهیمی</span>
+            </p>
           </div>
         </div>
 

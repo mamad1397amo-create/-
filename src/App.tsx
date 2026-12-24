@@ -1192,6 +1192,9 @@ function CrmWorkspace({
           <LogOut className="h-3.5 w-3.5" />
           {isLocalMode ? 'تغییر حالت / ورود ابری' : 'خروج از حساب'}
         </button>
+        <p className="pt-1 text-center text-[10px] leading-relaxed text-[#8C877D]">
+          سازندگان: محمد عموتقی و آرمان براهیمی
+        </p>
       </div>
     </div>
   );
@@ -1730,7 +1733,7 @@ export default function App() {
     // Fast safety timeout so users on restricted networks reach Local Mode without waiting
     const timer = setTimeout(() => {
       if (!cancelled) setAuthReady(true);
-    }, 1500);
+    }, 800);
     const unsub = onAuthStateChanged(auth, (u) => {
       if (!cancelled) {
         setUser(u);

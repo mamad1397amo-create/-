@@ -1,8 +1,8 @@
 import { useState, useRef } from 'react';
 import { Download, Upload, FileSpreadsheet, Check } from 'lucide-react';
-import { Buyer, Deal, Inquiry, InventoryItem, Supplier } from '../types/crm';
+import { Buyer, Deal, Inquiry, InventoryItem, LIMITS, Supplier } from '../types/crm';
 import { exportFullWorkbook, exportSingleTable, parseExcelFile } from '../lib/excel';
-import { getTodayIso, toPersianDigits } from '../lib/jalali';
+import { clampNum, getTodayIso, toPersianDigits } from '../lib/jalali';
 
 interface ExcelViewProps {
   suppliers: Supplier[];
@@ -62,17 +62,17 @@ export function ExcelView({
       if (targetTable === 'suppliers') {
         const mapped = limited
           .map((row) => ({
-            companyName: row['نام مجموعه'] || row['companyName'] || row['نام'] || '',
-            contactPerson: row['شخص مسئول'] || row['contactPerson'] || '',
-            phone: row['شماره تماس'] || row['تلفن'] || row['phone'] || '',
-            city: row['شهر / منطقه'] || row['شهر'] || row['city'] || '',
+            companyName: (row['نام مجموعه'] || row['companyName'] || row['نام'] || '').trim(),
+            contactPerson: (row['شخص مسئول'] || row['contactPerson'] || '').trim(),
+            phone: (row['شماره تماس'] || row['تلفن'] || row['phone'] || '').trim(),
+            city: (row['شهر / منطقه'] || row['شهر'] || row['city'] || '').trim(),
             products: (row['محصولات'] || '').split(/[،,]/).map((s) => s.trim()).filter(Boolean).slice(0, 10),
             stoneTypes: (row['نوع سنگ'] || '').split(/[،,]/).map((s) => s.trim()).filter(Boolean).slice(0, 10),
             saleTerms: 'mixed' as const,
             trustLevel: 'good' as const,
-            inventorySummary: row['موجودی تأییدشده'] || row['موجودی'] || '',
+            inventorySummary: (row['موجودی تأییدشده'] || row['موجودی'] || '').trim(),
             lastInquiryDate: getTodayIso(),
-            notes: row['توضیحات'] || '',
+            notes: (row['توضیحات'] || '').trim(),
           }))
           .filter((r) => r.companyName.length > 0);
 
@@ -85,19 +85,19 @@ export function ExcelView({
       } else {
         const mapped = limited
           .map((row) => ({
-            companyName: row['نام مجموعه / خریدار'] || row['نام خریدار'] || row['نام'] || row['companyName'] || '',
-            contactPerson: row['شخص مسئول'] || row['contactPerson'] || '',
-            phone: row['اطلاعات تماس'] || row['تلفن'] || row['phone'] || '',
+            companyName: (row['نام مجموعه / خریدار'] || row['نام خریدار'] || row['نام'] || row['companyName'] || '').trim(),
+            contactPerson: (row['شخص مسئول'] || row['contactPerson'] || '').trim(),
+            phone: (row['اطلاعات تماس'] || row['تلفن'] || row['phone'] || '').trim(),
             activityType: 'distributor' as const,
-            neededProducts: row['محصولات موردنیاز'] || row['نیاز'] || '',
-            typicalVolume: row['مقدار خرید معمول'] || '',
-            priceMin: Number(row['حداقل قیمت (تومان)'] || 0) || 0,
-            priceMax: Number(row['حداکثر قیمت (تومان)'] || 0) || 0,
+            neededProducts: (row['محصولات موردنیاز'] || row['نیاز'] || '').trim(),
+            typicalVolume: (row['مقدار خرید معمول'] || '').trim(),
+            priceMin: clampNum(row['حداقل قیمت (تومان)'], 0, LIMITS.maxMoney),
+            priceMax: clampNum(row['حداکثر قیمت (تومان)'], 0, LIMITS.maxMoney),
             paymentTerms: 'mixed' as const,
-            deliveryLocation: row['محل تحویل'] || '',
-            transactionHistory: row['سابقه معاملات'] || '',
+            deliveryLocation: (row['محل تحویل'] || '').trim(),
+            transactionHistory: (row['سابقه معاملات'] || '').trim(),
             lastPriceUpdateDate: getTodayIso(),
-            notes: row['یادداشت'] || row['توضیحات'] || '',
+            notes: (row['یادداشت'] || row['توضیحات'] || '').trim(),
           }))
           .filter((r) => r.companyName.length > 0);
 

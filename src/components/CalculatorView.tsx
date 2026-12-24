@@ -63,7 +63,7 @@ export function CalculatorView({
   const handleCopyQuote = async () => {
     const lines = [
       `پیشنهاد قیمت — ${stoneName || 'سنگ طبیعی'}`,
-      `ابعاد: ${lengthCm}×${widthCm} سانتی‌متر | ضخامت: ${thicknessMm} میلی‌متر`,
+      `ابعاد: ${toPersianDigits(lengthCm)}×${toPersianDigits(widthCm)} سانتی‌متر | ضخامت: ${toPersianDigits(thicknessMm)} میلی‌متر`,
       `تعداد: ${toPersianDigits(sheetCount)} برگ | متراژ کل: ${formatNumberFa(calc.totalArea, 1)} مترمربع`,
       `وزن تقریبی محموله: ${formatNumberFa(calc.totalWeightTons, 2)} تن`,
       `قیمت پیشنهادی هر مترمربع: ${formatToman(calc.suggestedUnitSale)}${calc.usdPerSqm > 0 ? ` (${calc.usdPerSqm.toFixed(1)} دلار)` : ''}`,

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Printer, X } from 'lucide-react';
 import { Inquiry } from '../types/crm';
 import { AppPreferences, DEFAULT_PREFERENCES } from '../lib/preferences';
@@ -12,13 +13,28 @@ export function QuotePrintModal({
   preferences?: AppPreferences;
   onClose: () => void;
 }) {
+  useEffect(() => {
+    if (!inquiry) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [inquiry, onClose]);
+
   if (!inquiry) return null;
 
   const totalAmount = Math.round((inquiry.requestedVolume || 0) * (inquiry.offeredPrice || 0));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1C1B19]/35 backdrop-blur-[1px]">
-      <div className="bg-white border border-[#E5E3DD] shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto print-only-sheet">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1C1B19]/35 backdrop-blur-[1px]"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white border border-[#E5E3DD] shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto print-only-sheet"
+      >
         <div className="no-print flex items-center justify-between px-6 py-4 border-b border-[#E5E3DD] bg-[#F7F6F3]">
           <span className="text-sm font-semibold text-[#1C1B19]">پیش‌نمایش پیش‌فاکتور رسمی</span>
           <div className="flex items-center gap-2">
