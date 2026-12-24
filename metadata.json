@@ -1,0 +1,6 @@
+{
+  "name": "سنگ‌نگار — CRM تجارت سنگ",
+  "description": "سامانه جامع مدیریت ارتباط با تأمین‌کنندگان، خریداران، موجودی، استعلام‌ها و معاملات مالی در صنعت سنگ طبیعی همراه با ذخیره ابری، تقویم شمسی، هشدار هوشمند و خروجی اکسل.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

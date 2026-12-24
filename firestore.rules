@@ -1,0 +1,372 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOptionalRef(id) {
+      return id is string && (id.size() == 0 || isValidId(id));
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isMoney(val) {
+      return val is number && val >= 0 && val <= 100000000000000;
+    }
+
+    function isVolume(val) {
+      return val is number && val >= 0 && val <= 10000000;
+    }
+
+    function isBoundedStringList(arr, maxSize) {
+      return arr is list && arr.size() <= maxSize && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 80));
+    }
+
+    function isBoundedQuotesList(arr, maxSize) {
+      return arr is list && arr.size() <= maxSize && (arr.size() == 0 || (arr[0] is map && arr[0].keys().hasOnly(['supplierName', 'price', 'date', 'note'])));
+    }
+
+    function isValidDateStr(val) {
+      return val is string && val.size() <= 40 && (val == '' || val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+    }
+
+    // --- Entity Validation Blueprints (matching firebase-blueprint.json) ---
+    function isValidSupplier(data) {
+      return data.keys().hasAll([
+          'ownerId', 'companyName', 'contactPerson', 'phone', 'city',
+          'products', 'stoneTypes', 'saleTerms', 'trustLevel',
+          'inventorySummary', 'lastInquiryDate', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'companyName', 'contactPerson', 'phone', 'city',
+          'products', 'stoneTypes', 'saleTerms', 'trustLevel',
+          'inventorySummary', 'lastInquiryDate', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        isStr(data.companyName, 1, 160) &&
+        isStr(data.contactPerson, 0, 120) &&
+        isStr(data.phone, 0, 60) &&
+        isStr(data.city, 0, 80) &&
+        isBoundedStringList(data.products, 10) &&
+        isBoundedStringList(data.stoneTypes, 10) &&
+        data.saleTerms in ['cash', 'check', 'consignment', 'mixed'] &&
+        data.trustLevel in ['excellent', 'good', 'fair', 'review'] &&
+        isStr(data.inventorySummary, 0, 500) &&
+        isValidDateStr(data.lastInquiryDate) &&
+        isStr(data.notes, 0, 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBuyer(data) {
+      return data.keys().hasAll([
+          'ownerId', 'companyName', 'contactPerson', 'phone', 'activityType',
+          'neededProducts', 'typicalVolume', 'priceMin', 'priceMax',
+          'paymentTerms', 'deliveryLocation', 'transactionHistory',
+          'lastPriceUpdateDate', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'companyName', 'contactPerson', 'phone', 'activityType',
+          'neededProducts', 'typicalVolume', 'priceMin', 'priceMax',
+          'paymentTerms', 'deliveryLocation', 'transactionHistory',
+          'lastPriceUpdateDate', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        isStr(data.companyName, 1, 160) &&
+        isStr(data.contactPerson, 0, 120) &&
+        isStr(data.phone, 0, 60) &&
+        data.activityType in ['project', 'distributor', 'warehouse', 'contractor', 'exporter'] &&
+        isStr(data.neededProducts, 0, 300) &&
+        isStr(data.typicalVolume, 0, 120) &&
+        isMoney(data.priceMin) &&
+        isMoney(data.priceMax) &&
+        data.priceMax >= data.priceMin &&
+        data.paymentTerms in ['cash', 'check', 'barter', 'mixed'] &&
+        isStr(data.deliveryLocation, 0, 160) &&
+        isStr(data.transactionHistory, 0, 500) &&
+        isValidDateStr(data.lastPriceUpdateDate) &&
+        isStr(data.notes, 0, 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'stoneName', 'stoneCategory', 'supplierId', 'supplierName',
+          'quarryOrigin', 'productForm', 'finish', 'dimensions', 'thicknessMm',
+          'sortGrade', 'quantity', 'areaSqm', 'appearanceNotes', 'bundleCode',
+          'location', 'unitPrice', 'stockConfirmedDate', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'stoneName', 'stoneCategory', 'supplierId', 'supplierName',
+          'quarryOrigin', 'productForm', 'finish', 'dimensions', 'thicknessMm',
+          'sortGrade', 'quantity', 'areaSqm', 'appearanceNotes', 'bundleCode',
+          'location', 'unitPrice', 'stockConfirmedDate', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        isStr(data.stoneName, 1, 160) &&
+        data.stoneCategory in ['travertine', 'marble', 'crystal', 'granite', 'onyx', 'limestone', 'other'] &&
+        isValidOptionalRef(data.supplierId) &&
+        isStr(data.supplierName, 0, 160) &&
+        isStr(data.quarryOrigin, 0, 120) &&
+        data.productForm in ['block', 'slab', 'tile', 'step', 'paver'] &&
+        data.finish in ['polished', 'honed', 'leathered', 'flamed', 'bushhammered', 'raw'] &&
+        isStr(data.dimensions, 0, 80) &&
+        data.thicknessMm is number && data.thicknessMm >= 0 && data.thicknessMm <= 5000 &&
+        data.sortGrade in ['super', 'premium', 'grade1', 'grade2', 'mixed'] &&
+        isVolume(data.quantity) &&
+        isVolume(data.areaSqm) &&
+        isStr(data.appearanceNotes, 0, 400) &&
+        isStr(data.bundleCode, 0, 80) &&
+        isStr(data.location, 0, 160) &&
+        isMoney(data.unitPrice) &&
+        isValidDateStr(data.stockConfirmedDate) &&
+        data.status in ['available', 'reserved', 'soldout'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInquiry(data) {
+      return data.keys().hasAll([
+          'ownerId', 'inquiryCode', 'buyerId', 'buyerName', 'requestedProduct',
+          'requestedVolume', 'supplierQuotes', 'selectedSupplierName',
+          'selectedSupplierPrice', 'offeredPrice', 'sentDate', 'nextFollowUpDate',
+          'customerResponse', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'inquiryCode', 'buyerId', 'buyerName', 'requestedProduct',
+          'requestedVolume', 'supplierQuotes', 'selectedSupplierName',
+          'selectedSupplierPrice', 'offeredPrice', 'sentDate', 'nextFollowUpDate',
+          'customerResponse', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        isStr(data.inquiryCode, 1, 40) &&
+        isValidOptionalRef(data.buyerId) &&
+        isStr(data.buyerName, 0, 160) &&
+        isStr(data.requestedProduct, 1, 240) &&
+        isVolume(data.requestedVolume) &&
+        isBoundedQuotesList(data.supplierQuotes, 10) &&
+        isStr(data.selectedSupplierName, 0, 160) &&
+        isMoney(data.selectedSupplierPrice) &&
+        isMoney(data.offeredPrice) &&
+        isValidDateStr(data.sentDate) &&
+        isValidDateStr(data.nextFollowUpDate) &&
+        isStr(data.customerResponse, 0, 600) &&
+        data.status in ['new', 'quoting', 'sent', 'converted', 'rejected', 'no_response'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDeal(data) {
+      return data.keys().hasAll([
+          'ownerId', 'dealCode', 'title', 'buyerId', 'buyerName',
+          'supplierId', 'supplierName', 'inquiryId', 'volumeSqm',
+          'purchaseAmount', 'saleAmount', 'expenses', 'receivedAmount',
+          'paidToSupplier', 'checkDate', 'dueDate', 'checkNumber',
+          'settlementStatus', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'dealCode', 'title', 'buyerId', 'buyerName',
+          'supplierId', 'supplierName', 'inquiryId', 'volumeSqm',
+          'purchaseAmount', 'saleAmount', 'expenses', 'receivedAmount',
+          'paidToSupplier', 'checkDate', 'dueDate', 'checkNumber',
+          'settlementStatus', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        isStr(data.dealCode, 1, 40) &&
+        isStr(data.title, 1, 200) &&
+        isValidOptionalRef(data.buyerId) &&
+        isStr(data.buyerName, 0, 160) &&
+        isValidOptionalRef(data.supplierId) &&
+        isStr(data.supplierName, 0, 160) &&
+        isValidOptionalRef(data.inquiryId) &&
+        isVolume(data.volumeSqm) &&
+        isMoney(data.purchaseAmount) &&
+        isMoney(data.saleAmount) &&
+        isMoney(data.expenses) &&
+        isMoney(data.receivedAmount) &&
+        isMoney(data.paidToSupplier) &&
+        isValidDateStr(data.checkDate) &&
+        isValidDateStr(data.dueDate) &&
+        isStr(data.checkNumber, 0, 80) &&
+        data.settlementStatus in ['unsettled', 'partial', 'check_pending', 'overdue', 'settled'] &&
+        isStr(data.notes, 0, 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection 1: Suppliers ---
+    match /suppliers/{supplierId} {
+      allow get: if isSignedIn() && isValidId(supplierId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(supplierId)
+        && isValidSupplier(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(supplierId)
+        && isValidSupplier(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastInquiryDate', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'companyName', 'contactPerson', 'phone', 'city', 'products',
+            'stoneTypes', 'saleTerms', 'trustLevel', 'inventorySummary',
+            'lastInquiryDate', 'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(supplierId) && existing().ownerId == request.auth.uid;
+    }
+
+    // --- Collection 2: Buyers ---
+    match /buyers/{buyerId} {
+      allow get: if isSignedIn() && isValidId(buyerId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(buyerId)
+        && isValidBuyer(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(buyerId)
+        && isValidBuyer(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastPriceUpdateDate', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'companyName', 'contactPerson', 'phone', 'activityType', 'neededProducts',
+            'typicalVolume', 'priceMin', 'priceMax', 'paymentTerms', 'deliveryLocation',
+            'transactionHistory', 'lastPriceUpdateDate', 'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(buyerId) && existing().ownerId == request.auth.uid;
+    }
+
+    // --- Collection 3: Inventory ---
+    match /inventory/{itemId} {
+      allow get: if isSignedIn() && isValidId(itemId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(itemId)
+        && isValidInventoryItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(itemId)
+        && isValidInventoryItem(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['stockConfirmedDate', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'stoneName', 'stoneCategory', 'supplierId', 'supplierName', 'quarryOrigin',
+            'productForm', 'finish', 'dimensions', 'thicknessMm', 'sortGrade',
+            'quantity', 'areaSqm', 'appearanceNotes', 'bundleCode', 'location',
+            'unitPrice', 'stockConfirmedDate', 'status', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(itemId) && existing().ownerId == request.auth.uid;
+    }
+
+    // --- Collection 4: Inquiries ---
+    match /inquiries/{inquiryId} {
+      allow get: if isSignedIn() && isValidId(inquiryId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().status != 'converted' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'inquiryCode', 'buyerId', 'buyerName', 'requestedProduct', 'requestedVolume',
+            'supplierQuotes', 'selectedSupplierName', 'selectedSupplierPrice',
+            'offeredPrice', 'sentDate', 'nextFollowUpDate', 'customerResponse', 'status', 'updatedAt'
+          ])) ||
+          (existing().status == 'converted' && incoming().buyerId == existing().buyerId && incoming().diff(existing()).affectedKeys().hasOnly([
+            'customerResponse', 'nextFollowUpDate', 'updatedAt'
+          ]))
+        );
+      allow delete: if isVerifiedUser() && isValidId(inquiryId) && existing().ownerId == request.auth.uid;
+    }
+
+    // --- Collection 5: Deals & Financial Commitments ---
+    match /deals/{dealId} {
+      allow get: if isSignedIn() && isValidId(dealId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(dealId)
+        && isValidDeal(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(dealId)
+        && isValidDeal(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().settlementStatus != 'settled' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'dealCode', 'title', 'buyerId', 'buyerName', 'supplierId', 'supplierName',
+            'inquiryId', 'volumeSqm', 'purchaseAmount', 'saleAmount', 'expenses',
+            'receivedAmount', 'paidToSupplier', 'checkDate', 'dueDate', 'checkNumber',
+            'settlementStatus', 'notes', 'updatedAt'
+          ])) ||
+          (existing().settlementStatus == 'settled' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'notes', 'updatedAt'
+          ]))
+        );
+      allow delete: if isVerifiedUser() && isValidId(dealId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

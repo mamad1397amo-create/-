@@ -1,0 +1,17 @@
+{
+  "packageId": "ir.sangnegar.crm",
+  "host": "crm-studio-4576.ai.studio",
+  "name": "سنگ‌نگار — CRM تجارت سنگ",
+  "launcherName": "سنگ‌نگار",
+  "display": "standalone",
+  "themeColor": "#1F4E46",
+  "backgroundColor": "#F7F6F3",
+  "navigationColor": "#1F4E46",
+  "startUrl": "/",
+  "orientation": "portrait",
+  "splashScreenFadeOutDuration": 300,
+  "enableNotifications": true,
+  "webManifestUrl": "https://crm-studio-4576.ai.studio/manifest.json",
+  "iconUrl": "https://crm-studio-4576.ai.studio/pwa-512x512.png",
+  "maskableIconUrl": "https://crm-studio-4576.ai.studio/pwa-maskable-512x512.png"
+}

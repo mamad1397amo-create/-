@@ -1,0 +1,21 @@
+{
+  "appId": "ir.sangnegar.crm",
+  "appName": "سنگ‌نگار",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "scheme": "SangnegarCRM"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "backgroundColor": "#F7F6F3",
+      "showSpinner": false
+    }
+  }
+}

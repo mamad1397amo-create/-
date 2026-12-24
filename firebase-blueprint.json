@@ -1,0 +1,508 @@
+{
+  "entities": {
+    "Supplier": {
+      "title": "Supplier",
+      "description": "سنگبری‌ها، معادن و انبارهای تأمین‌کننده سنگ طبیعی",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "contactPerson": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "products": {
+          "type": "array",
+          "description": "کوپ، اسلب، تایل، پله، فرشی"
+        },
+        "stoneTypes": {
+          "type": "array",
+          "description": "تراورتن، مرمریت، چینی/کریستال، گرانیت، مرمر"
+        },
+        "saleTerms": {
+          "type": "string",
+          "enum": ["cash", "check", "consignment", "mixed"]
+        },
+        "trustLevel": {
+          "type": "string",
+          "enum": ["excellent", "good", "fair", "review"]
+        },
+        "inventorySummary": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "lastInquiryDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "companyName",
+        "contactPerson",
+        "phone",
+        "city",
+        "products",
+        "stoneTypes",
+        "saleTerms",
+        "trustLevel",
+        "inventorySummary",
+        "lastInquiryDate",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Buyer": {
+      "title": "Buyer",
+      "description": "خریداران، پروژه‌های ساختمانی، پخش‌کنندگان و صادرکنندگان سنگ",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "contactPerson": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "activityType": {
+          "type": "string",
+          "enum": ["project", "distributor", "warehouse", "contractor", "exporter"]
+        },
+        "neededProducts": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "typicalVolume": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "priceMin": {
+          "type": "number"
+        },
+        "priceMax": {
+          "type": "number"
+        },
+        "paymentTerms": {
+          "type": "string",
+          "enum": ["cash", "check", "barter", "mixed"]
+        },
+        "deliveryLocation": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "transactionHistory": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "lastPriceUpdateDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "companyName",
+        "contactPerson",
+        "phone",
+        "activityType",
+        "neededProducts",
+        "typicalVolume",
+        "priceMin",
+        "priceMax",
+        "paymentTerms",
+        "deliveryLocation",
+        "transactionHistory",
+        "lastPriceUpdateDate",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "موجودی و مشخصات فنی محصولات سنگی (کوپ، اسلب، تایل)",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stoneName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "stoneCategory": {
+          "type": "string",
+          "enum": ["travertine", "marble", "crystal", "granite", "onyx", "limestone", "other"]
+        },
+        "supplierId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "supplierName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "quarryOrigin": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "productForm": {
+          "type": "string",
+          "enum": ["block", "slab", "tile", "step", "paver"]
+        },
+        "finish": {
+          "type": "string",
+          "enum": ["polished", "honed", "leathered", "flamed", "bushhammered", "raw"]
+        },
+        "dimensions": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "thicknessMm": {
+          "type": "number"
+        },
+        "sortGrade": {
+          "type": "string",
+          "enum": ["super", "premium", "grade1", "grade2", "mixed"]
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "areaSqm": {
+          "type": "number"
+        },
+        "appearanceNotes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "bundleCode": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "unitPrice": {
+          "type": "number"
+        },
+        "stockConfirmedDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["available", "reserved", "soldout"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "stoneName",
+        "stoneCategory",
+        "supplierId",
+        "supplierName",
+        "quarryOrigin",
+        "productForm",
+        "finish",
+        "dimensions",
+        "thicknessMm",
+        "sortGrade",
+        "quantity",
+        "areaSqm",
+        "appearanceNotes",
+        "bundleCode",
+        "location",
+        "unitPrice",
+        "stockConfirmedDate",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Inquiry": {
+      "title": "Inquiry",
+      "description": "استعلام‌های خریداران، مقایسه قیمت تأمین‌کنندگان و پیشنهادهای ارسال‌شده",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "inquiryCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "buyerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "buyerName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "requestedProduct": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "requestedVolume": {
+          "type": "number"
+        },
+        "supplierQuotes": {
+          "type": "array",
+          "description": "حداکثر ۱۰ قیمت مقایسه‌ای گرفته‌شده از تأمین‌کنندگان"
+        },
+        "selectedSupplierName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "selectedSupplierPrice": {
+          "type": "number"
+        },
+        "offeredPrice": {
+          "type": "number"
+        },
+        "sentDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "nextFollowUpDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "customerResponse": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "quoting", "sent", "converted", "rejected", "no_response"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "inquiryCode",
+        "buyerId",
+        "buyerName",
+        "requestedProduct",
+        "requestedVolume",
+        "supplierQuotes",
+        "selectedSupplierName",
+        "selectedSupplierPrice",
+        "offeredPrice",
+        "sentDate",
+        "nextFollowUpDate",
+        "customerResponse",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Deal": {
+      "title": "Deal",
+      "description": "معاملات نهایی، پرداخت‌ها، چک‌ها، مطالبات و بدهی‌های تجاری",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dealCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "buyerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "buyerName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "supplierId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "supplierName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "inquiryId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "volumeSqm": {
+          "type": "number"
+        },
+        "purchaseAmount": {
+          "type": "number"
+        },
+        "saleAmount": {
+          "type": "number"
+        },
+        "expenses": {
+          "type": "number"
+        },
+        "receivedAmount": {
+          "type": "number"
+        },
+        "paidToSupplier": {
+          "type": "number"
+        },
+        "checkDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "checkNumber": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "settlementStatus": {
+          "type": "string",
+          "enum": ["unsettled", "partial", "check_pending", "overdue", "settled"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "dealCode",
+        "title",
+        "buyerId",
+        "buyerName",
+        "supplierId",
+        "supplierName",
+        "inquiryId",
+        "volumeSqm",
+        "purchaseAmount",
+        "saleAmount",
+        "expenses",
+        "receivedAmount",
+        "paidToSupplier",
+        "checkDate",
+        "dueDate",
+        "checkNumber",
+        "settlementStatus",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "فهرست خصوصی تأمین‌کنندگان هر کاربر بر اساس ownerId"
+    },
+    "/buyers/{buyerId}": {
+      "schema": { "$ref": "#/entities/Buyer" },
+      "description": "فهرست خصوصی خریداران هر کاربر بر اساس ownerId"
+    },
+    "/inventory/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "فهرست خصوصی موجودی و محصولات سنگی هر کاربر"
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/Inquiry" },
+      "description": "فهرست خصوصی استعلام‌ها و پیشنهادهای فروش هر کاربر"
+    },
+    "/deals/{dealId}": {
+      "schema": { "$ref": "#/entities/Deal" },
+      "description": "فهرست خصوصی معاملات و تعهدات مالی هر کاربر"
+    }
+  }
+}

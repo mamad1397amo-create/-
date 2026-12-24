@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="96" fill="#1F4E46"/>
+  <!-- Architectural stone slab stack mark -->
+  <rect x="136" y="118" width="128" height="276" rx="10" fill="#F7F6F3"/>
+  <path d="M136 226 L264 188 M136 294 L264 252 M162 118 L264 150" stroke="#D5D0C5" stroke-width="10" stroke-linecap="round" fill="none" opacity="0.8"/>
+  <rect x="282" y="162" width="96" height="232" rx="10" fill="#D9D5CB"/>
+  <path d="M282 264 L378 232 M282 326 L378 296" stroke="#B6B0A3" stroke-width="8" stroke-linecap="round" fill="none" opacity="0.7"/>
+</svg>

@@ -1,0 +1,1022 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import {
+  BarChart3,
+  Bell,
+  Building2,
+  Calculator,
+  FileSpreadsheet,
+  FileText,
+  Layers,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  ReceiptText,
+  Search,
+  Settings,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import { auth, testConnection } from './lib/firebase';
+import {
+  batchDeleteRecords,
+  createRecord,
+  deleteRecord,
+  sanitizeBuyerPayload,
+  sanitizeDealPayload,
+  sanitizeInquiryPayload,
+  sanitizeInventoryPayload,
+  sanitizeSupplierPayload,
+  subscribeCollection,
+  updateRecord,
+} from './lib/firestoreService';
+import { buildSmartAlerts } from './lib/alerts';
+import { exportFullWorkbook } from './lib/excel';
+import { formatJalali, getTodayIso, toPersianDigits } from './lib/jalali';
+import {
+  AppPreferences,
+  buildDemoPreviewDataset,
+  detectSavedSampleRecords,
+  loadPreferences,
+  savePreferences,
+} from './lib/preferences';
+import {
+  Buyer,
+  Deal,
+  Inquiry,
+  InventoryItem,
+  NavSection,
+  Supplier,
+} from './types/crm';
+import { AuthGate } from './components/AuthGate';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { ToastItem, ToastStack } from './components/Toast';
+import { DashboardView } from './components/DashboardView';
+import { AlertsView } from './components/AlertsView';
+import { SuppliersView } from './components/SuppliersView';
+import { BuyersView } from './components/BuyersView';
+import { InventoryView } from './components/InventoryView';
+import { InquiriesView } from './components/InquiriesView';
+import { DealsView } from './components/DealsView';
+import { ExcelView } from './components/ExcelView';
+import { AnalyticsView } from './components/AnalyticsView';
+import { CalculatorView } from './components/CalculatorView';
+import { SettingsView } from './components/SettingsView';
+import { GlobalSearchModal } from './components/GlobalSearchModal';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+
+const NAV_META: Record<NavSection, { title: string; subtitle: string }> = {
+  dashboard: { title: 'داشبورد مدیریتی', subtitle: 'خلاصه موجودی، معاملات، سود نهایی و پیگیری‌های فوری' },
+  analytics: { title: 'نمودارها و گزارش تحلیلی', subtitle: 'نمودارهای ستونی فروش، سود، مطالبات، موجودی سنگ و قیف استعلام‌ها' },
+  alerts: { title: 'هشدارها و پیگیری‌ها', subtitle: 'یادآوری به‌روزرسانی قیمت خریداران، تأیید موجودی و سررسید چک‌ها' },
+  suppliers: { title: 'تأمین‌کنندگان', subtitle: 'جدول اول: سنگبری‌ها، معادن، شرایط فروش و تاریخچه استعلام' },
+  buyers: { title: 'خریداران', subtitle: 'جدول دوم: اطلاعات تماس، محدوده قیمت، نیاز خرید و آپدیت ماهانه' },
+  inventory: { title: 'موجودی و محصولات', subtitle: 'جدول سوم: اسلب، تایل، کوپ، ابعاد، سورت و شماره بسته/پالت' },
+  inquiries: { title: 'استعلام‌ها و پیشنهادهای فروش', subtitle: 'جدول چهارم: مقایسه قیمت تأمین‌کنندگان، چاپ پیش‌فاکتور و پیگیری پاسخ مشتری' },
+  deals: { title: 'معاملات و تعهدات مالی', subtitle: 'جدول پنجم: خرید، فروش، هزینه، چک، مطالبات، بدهی و سود نهایی' },
+  calculator: { title: 'ماشین‌حساب تجارت سنگ', subtitle: 'محاسبه متراژ، وزن تقریبی محموله، بهای تمام‌شده، سود و قیمت صادراتی' },
+  excel: { title: 'خروجی و ورود اکسل', subtitle: 'دریافت فایل اکسل ۵ برگ فارسی یا بارگذاری لیست‌های قدیمی' },
+  settings: { title: 'تنظیمات و انتشار', subtitle: 'نصب و ارسال نسخه اندروید، iOS و ویندوز، انتشار در گوگل پلی و کافه بازار، سربرگ و پشتیبان' },
+};
+
+const VALID_SECTIONS = new Set<NavSection>([
+  'dashboard',
+  'analytics',
+  'alerts',
+  'suppliers',
+  'buyers',
+  'inventory',
+  'inquiries',
+  'deals',
+  'calculator',
+  'excel',
+  'settings',
+]);
+
+function readInitialSection(): NavSection {
+  try {
+    const param = new URLSearchParams(window.location.search).get('section') as NavSection | null;
+    if (param && VALID_SECTIONS.has(param)) return param;
+  } catch {
+    // Ignore URL errors
+  }
+  return 'dashboard';
+}
+
+function CrmWorkspace({ user }: { user: User }) {
+  const [section, setSection] = useState<NavSection>(readInitialSection);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [preferences, setPreferences] = useState<AppPreferences>(loadPreferences);
+
+  // Real Firestore data
+  const [realSuppliers, setRealSuppliers] = useState<Supplier[]>([]);
+  const [realBuyers, setRealBuyers] = useState<Buyer[]>([]);
+  const [realInventory, setRealInventory] = useState<InventoryItem[]>([]);
+  const [realInquiries, setRealInquiries] = useState<Inquiry[]>([]);
+  const [realDeals, setRealDeals] = useState<Deal[]>([]);
+  const [loadedFlags, setLoadedFlags] = useState({
+    suppliers: false,
+    buyers: false,
+    inventory: false,
+    inquiries: false,
+    deals: false,
+  });
+
+  // Safe isolated Demo Preview Mode (never touches real Firestore!)
+  const [demoMode, setDemoMode] = useState(false);
+  const demoDataset = useMemo(() => buildDemoPreviewDataset(), []);
+
+  const suppliers = demoMode ? demoDataset.suppliers : realSuppliers;
+  const buyers = demoMode ? demoDataset.buyers : realBuyers;
+  const inventory = demoMode ? demoDataset.inventory : realInventory;
+  const inquiries = demoMode ? demoDataset.inquiries : realInquiries;
+  const deals = demoMode ? demoDataset.deals : realDeals;
+
+  const savedSample = useMemo(
+    () =>
+      detectSavedSampleRecords({
+        suppliers: realSuppliers,
+        buyers: realBuyers,
+        inventory: realInventory,
+        inquiries: realInquiries,
+        deals: realDeals,
+      }),
+    [realSuppliers, realBuyers, realInventory, realInquiries, realDeals],
+  );
+
+  const totalRealCount =
+    realSuppliers.length +
+    realBuyers.length +
+    realInventory.length +
+    realInquiries.length +
+    realDeals.length;
+
+  const [deletingSample, setDeletingSample] = useState(false);
+  const [deletingAll, setDeletingAll] = useState(false);
+  const [confirmBannerDelete, setConfirmBannerDelete] = useState(false);
+  const [draftFromInquiry, setDraftFromInquiry] = useState<Inquiry | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const pushToast = useCallback((kind: 'success' | 'error', text: string) => {
+    const id = Date.now() + Math.floor(Math.random() * 1000);
+    setToasts((prev) => [...prev.slice(-3), { id, kind, text }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3800);
+  }, []);
+
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  // Global search keyboard shortcut (Ctrl+K / Cmd+K)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Subscribe to all 5 owner-scoped collections
+  useEffect(() => {
+    const uid = user.uid;
+    const onErr = () => pushToast('error', 'خطا در دریافت اطلاعات از پایگاه داده ابری.');
+
+    const u1 = subscribeCollection<Supplier>(
+      'suppliers',
+      uid,
+      (items) => {
+        setRealSuppliers(items);
+        setLoadedFlags((f) => ({ ...f, suppliers: true }));
+      },
+      onErr,
+    );
+    const u2 = subscribeCollection<Buyer>(
+      'buyers',
+      uid,
+      (items) => {
+        setRealBuyers(items);
+        setLoadedFlags((f) => ({ ...f, buyers: true }));
+      },
+      onErr,
+    );
+    const u3 = subscribeCollection<InventoryItem>(
+      'inventory',
+      uid,
+      (items) => {
+        setRealInventory(items);
+        setLoadedFlags((f) => ({ ...f, inventory: true }));
+      },
+      onErr,
+    );
+    const u4 = subscribeCollection<Inquiry>(
+      'inquiries',
+      uid,
+      (items) => {
+        setRealInquiries(items);
+        setLoadedFlags((f) => ({ ...f, inquiries: true }));
+      },
+      onErr,
+    );
+    const u5 = subscribeCollection<Deal>(
+      'deals',
+      uid,
+      (items) => {
+        setRealDeals(items);
+        setLoadedFlags((f) => ({ ...f, deals: true }));
+      },
+      onErr,
+    );
+
+    return () => {
+      u1();
+      u2();
+      u3();
+      u4();
+      u5();
+    };
+  }, [user.uid, pushToast]);
+
+  const alerts = useMemo(
+    () =>
+      buildSmartAlerts(
+        { suppliers, buyers, inventory, inquiries, deals },
+        {
+          buyerPriceAlertDays: preferences.buyerPriceAlertDays,
+          inventoryConfirmAlertDays: preferences.inventoryConfirmAlertDays,
+          supplierInquiryAlertDays: preferences.supplierInquiryAlertDays,
+          checkDueSoonDays: preferences.checkDueSoonDays,
+        },
+      ),
+    [suppliers, buyers, inventory, inquiries, deals, preferences],
+  );
+
+  const navigate = useCallback((target: NavSection) => {
+    setSection(target);
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleSavePreferences = (next: AppPreferences) => {
+    setPreferences(next);
+    savePreferences(next);
+  };
+
+  const guardDemoWrite = (): boolean => {
+    if (demoMode) {
+      pushToast('error', 'در حالت آزمایشی امکان ذخیره وجود ندارد. ابتدا از نوار بالا از حالت نمونه خارج شوید.');
+      return true;
+    }
+    return false;
+  };
+
+  const handleToggleDemoMode = (active: boolean) => {
+    setDemoMode(active);
+    setSection('dashboard');
+    pushToast(
+      'success',
+      active
+        ? 'وارد حالت پیش‌نمایش آزمایشی شدید (هیچ داده‌ای روی حساب شما ذخیره نمی‌شود).'
+        : 'از حالت آزمایشی خارج شدید و به اطلاعات واقعی خود بازگشتید.',
+    );
+  };
+
+  const handleDeleteSavedSampleData = async () => {
+    if (savedSample.total === 0) return;
+    setDeletingSample(true);
+    try {
+      const targets: Array<{ collectionName: 'suppliers' | 'buyers' | 'inventory' | 'inquiries' | 'deals'; id: string }> = [
+        ...savedSample.suppliers.map((s) => ({ collectionName: 'suppliers' as const, id: s.id })),
+        ...savedSample.buyers.map((b) => ({ collectionName: 'buyers' as const, id: b.id })),
+        ...savedSample.inventory.map((i) => ({ collectionName: 'inventory' as const, id: i.id })),
+        ...savedSample.inquiries.map((q) => ({ collectionName: 'inquiries' as const, id: q.id })),
+        ...savedSample.deals.map((d) => ({ collectionName: 'deals' as const, id: d.id })),
+      ];
+      await batchDeleteRecords(targets);
+      setConfirmBannerDelete(false);
+      pushToast('success', `${toPersianDigits(targets.length)} رکورد نمونه با موفقیت حذف شد.`);
+    } catch {
+      pushToast('error', 'حذف داده‌های نمونه انجام نشد.');
+    } finally {
+      setDeletingSample(false);
+    }
+  };
+
+  const handleDeleteAllRealData = async () => {
+    setDeletingAll(true);
+    try {
+      const targets: Array<{ collectionName: 'suppliers' | 'buyers' | 'inventory' | 'inquiries' | 'deals'; id: string }> = [
+        ...realSuppliers.map((s) => ({ collectionName: 'suppliers' as const, id: s.id })),
+        ...realBuyers.map((b) => ({ collectionName: 'buyers' as const, id: b.id })),
+        ...realInventory.map((i) => ({ collectionName: 'inventory' as const, id: i.id })),
+        ...realInquiries.map((q) => ({ collectionName: 'inquiries' as const, id: q.id })),
+        ...realDeals.map((d) => ({ collectionName: 'deals' as const, id: d.id })),
+      ];
+      await batchDeleteRecords(targets);
+      pushToast('success', 'تمام اطلاعات حساب پاک‌سازی شد. اکنون می‌توانید از صفر شروع کنید.');
+    } catch {
+      pushToast('error', 'پاک‌سازی کامل اطلاعات انجام نشد.');
+    } finally {
+      setDeletingAll(false);
+    }
+  };
+
+  const handleRestoreBackup = async (payload: {
+    suppliers?: Array<Record<string, unknown>>;
+    buyers?: Array<Record<string, unknown>>;
+    inventory?: Array<Record<string, unknown>>;
+    inquiries?: Array<Record<string, unknown>>;
+    deals?: Array<Record<string, unknown>>;
+  }) => {
+    if (guardDemoWrite()) return;
+    let count = 0;
+    for (const s of (payload.suppliers || []).slice(0, 100)) {
+      await createRecord(
+        'suppliers',
+        'sup',
+        sanitizeSupplierPayload(s as unknown as Omit<Supplier, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, user.uid),
+      );
+      count++;
+    }
+    for (const b of (payload.buyers || []).slice(0, 100)) {
+      await createRecord(
+        'buyers',
+        'buy',
+        sanitizeBuyerPayload(b as unknown as Omit<Buyer, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, user.uid),
+      );
+      count++;
+    }
+    for (const i of (payload.inventory || []).slice(0, 100)) {
+      await createRecord(
+        'inventory',
+        'inv',
+        sanitizeInventoryPayload(i as unknown as Omit<InventoryItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, user.uid),
+      );
+      count++;
+    }
+    for (const q of (payload.inquiries || []).slice(0, 100)) {
+      await createRecord(
+        'inquiries',
+        'inq',
+        sanitizeInquiryPayload(q as unknown as Omit<Inquiry, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, user.uid),
+      );
+      count++;
+    }
+    for (const d of (payload.deals || []).slice(0, 100)) {
+      await createRecord(
+        'deals',
+        'dl',
+        sanitizeDealPayload(d as unknown as Omit<Deal, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, user.uid),
+      );
+      count++;
+    }
+    pushToast('success', `${toPersianDigits(count)} رکورد از فایل پشتیبان بازیابی شد.`);
+  };
+
+  // --- CRUD Handlers ---
+  const saveSupplier = async (
+    id: string | null,
+    data: Omit<Supplier, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+  ) => {
+    if (guardDemoWrite()) return;
+    const payload = sanitizeSupplierPayload(data, user.uid);
+    try {
+      if (id) {
+        const { ownerId: _o, ...updateFields } = payload;
+        void _o;
+        await updateRecord('suppliers', id, updateFields);
+        pushToast('success', 'اطلاعات تأمین‌کننده به‌روزرسانی شد.');
+      } else {
+        await createRecord('suppliers', 'sup', payload);
+        pushToast('success', 'تأمین‌کننده جدید ثبت شد.');
+      }
+    } catch {
+      pushToast('error', 'ذخیره اطلاعات تأمین‌کننده انجام نشد.');
+    }
+  };
+
+  const markSupplierQueriedToday = async (id: string) => {
+    if (guardDemoWrite()) return;
+    try {
+      await updateRecord('suppliers', id, { lastInquiryDate: getTodayIso() });
+      pushToast('success', 'تاریخ آخرین استعلام به امروز به‌روزرسانی شد.');
+    } catch {
+      pushToast('error', 'به‌روزرسانی تاریخ استعلام انجام نشد.');
+    }
+  };
+
+  const saveBuyer = async (
+    id: string | null,
+    data: Omit<Buyer, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+  ) => {
+    if (guardDemoWrite()) return;
+    const payload = sanitizeBuyerPayload(data, user.uid);
+    try {
+      if (id) {
+        const { ownerId: _o, ...updateFields } = payload;
+        void _o;
+        await updateRecord('buyers', id, updateFields);
+        pushToast('success', 'اطلاعات خریدار به‌روزرسانی شد.');
+      } else {
+        await createRecord('buyers', 'buy', payload);
+        pushToast('success', 'خریدار جدید ثبت شد.');
+      }
+    } catch {
+      pushToast('error', 'ذخیره اطلاعات خریدار انجام نشد.');
+    }
+  };
+
+  const markBuyerPriceUpdatedToday = async (id: string) => {
+    if (guardDemoWrite()) return;
+    try {
+      await updateRecord('buyers', id, { lastPriceUpdateDate: getTodayIso() });
+      pushToast('success', 'تاریخ به‌روزرسانی قیمت خریدار برای امروز ثبت شد.');
+    } catch {
+      pushToast('error', 'ثبت تاریخ به‌روزرسانی قیمت انجام نشد.');
+    }
+  };
+
+  const saveInventory = async (
+    id: string | null,
+    data: Omit<InventoryItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+  ) => {
+    if (guardDemoWrite()) return;
+    const payload = sanitizeInventoryPayload(data, user.uid);
+    try {
+      if (id) {
+        const { ownerId: _o, ...updateFields } = payload;
+        void _o;
+        await updateRecord('inventory', id, updateFields);
+        pushToast('success', 'اطلاعات موجودی به‌روزرسانی شد.');
+      } else {
+        await createRecord('inventory', 'inv', payload);
+        pushToast('success', 'قلم موجودی جدید ثبت شد.');
+      }
+    } catch {
+      pushToast('error', 'ذخیره اطلاعات موجودی انجام نشد.');
+    }
+  };
+
+  const confirmInventoryToday = async (id: string) => {
+    if (guardDemoWrite()) return;
+    try {
+      await updateRecord('inventory', id, { stockConfirmedDate: getTodayIso() });
+      pushToast('success', 'موجودی این قلم برای امروز تأیید شد.');
+    } catch {
+      pushToast('error', 'تأیید موجودی انجام نشد.');
+    }
+  };
+
+  const saveInquiry = async (
+    id: string | null,
+    data: Omit<Inquiry, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+  ) => {
+    if (guardDemoWrite()) return;
+    const payload = sanitizeInquiryPayload(data, user.uid);
+    try {
+      if (id) {
+        const existing = realInquiries.find((q) => q.id === id);
+        if (existing?.status === 'converted') {
+          await updateRecord('inquiries', id, {
+            customerResponse: payload.customerResponse,
+            nextFollowUpDate: payload.nextFollowUpDate,
+          });
+        } else {
+          const { ownerId: _o, ...updateFields } = payload;
+          void _o;
+          await updateRecord('inquiries', id, updateFields);
+        }
+        pushToast('success', 'استعلام به‌روزرسانی شد.');
+      } else {
+        await createRecord('inquiries', 'inq', payload);
+        pushToast('success', 'استعلام جدید ثبت شد.');
+      }
+    } catch {
+      pushToast('error', 'ذخیره استعلام انجام نشد.');
+    }
+  };
+
+  const saveDeal = async (
+    id: string | null,
+    data: Omit<Deal, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+    sourceInquiry?: Inquiry | null,
+  ) => {
+    if (guardDemoWrite()) return;
+    const payload = sanitizeDealPayload(data, user.uid);
+    try {
+      if (id) {
+        const existing = realDeals.find((d) => d.id === id);
+        if (existing?.settlementStatus === 'settled') {
+          await updateRecord('deals', id, { notes: payload.notes });
+        } else {
+          const { ownerId: _o, ...updateFields } = payload;
+          void _o;
+          await updateRecord('deals', id, updateFields);
+        }
+        pushToast('success', 'معامله به‌روزرسانی شد.');
+      } else {
+        await createRecord('deals', 'dl', payload);
+        if (sourceInquiry && sourceInquiry.status !== 'converted') {
+          await updateRecord('inquiries', sourceInquiry.id, { status: 'converted' });
+        }
+        pushToast('success', 'معامله جدید در دفتر مالی ثبت شد.');
+      }
+    } catch {
+      pushToast('error', 'ذخیره معامله انجام نشد.');
+    }
+  };
+
+  const handleDelete = async (
+    col: 'suppliers' | 'buyers' | 'inventory' | 'inquiries' | 'deals',
+    id: string,
+    label: string,
+  ) => {
+    if (guardDemoWrite()) return;
+    try {
+      await deleteRecord(col, id);
+      pushToast('success', `${label} حذف شد.`);
+    } catch {
+      pushToast('error', `حذف ${label} انجام نشد.`);
+    }
+  };
+
+  const handleExportAll = () => {
+    exportFullWorkbook({ suppliers, buyers, inventory, inquiries, deals });
+    pushToast('success', 'فایل اکسل کامل (۵ برگ) دانلود شد.');
+  };
+
+  const handleImportSuppliers = async (
+    rows: Array<Omit<Supplier, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>>,
+  ) => {
+    if (guardDemoWrite()) return;
+    for (const r of rows) {
+      await createRecord('suppliers', 'sup', sanitizeSupplierPayload(r, user.uid));
+    }
+  };
+
+  const handleImportBuyers = async (
+    rows: Array<Omit<Buyer, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>>,
+  ) => {
+    if (guardDemoWrite()) return;
+    for (const r of rows) {
+      await createRecord('buyers', 'buy', sanitizeBuyerPayload(r, user.uid));
+    }
+  };
+
+  const navItems: Array<{
+    id: NavSection;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    count?: number;
+  }> = [
+    { id: 'dashboard', label: 'داشبورد مدیریتی', icon: LayoutDashboard },
+    { id: 'analytics', label: 'نمودارها و تحلیل', icon: BarChart3 },
+    { id: 'alerts', label: 'هشدارها و پیگیری', icon: Bell, count: alerts.length },
+    { id: 'suppliers', label: 'تأمین‌کنندگان', icon: Building2, count: suppliers.length },
+    { id: 'buyers', label: 'خریداران', icon: Users, count: buyers.length },
+    { id: 'inventory', label: 'موجودی و محصولات', icon: Layers, count: inventory.length },
+    { id: 'inquiries', label: 'استعلام و پیشنهاد', icon: FileText, count: inquiries.length },
+    { id: 'deals', label: 'معاملات و مالی', icon: ReceiptText, count: deals.length },
+    { id: 'calculator', label: 'ماشین‌حساب سنگ', icon: Calculator },
+    { id: 'excel', label: 'خروجی و ورود اکسل', icon: FileSpreadsheet },
+    { id: 'settings', label: 'تنظیمات و انتشار', icon: Settings },
+  ];
+
+  const meta = NAV_META[section];
+
+  const sidebarContent = (
+    <div className="flex h-full flex-col bg-white border-l border-[#E5E3DD]">
+      <div className="px-6 py-5 border-b border-[#E5E3DD] flex items-center justify-between">
+        <div>
+          <span className="text-lg font-bold tracking-tight text-[#1C1B19]">
+            {preferences.companyName || 'سنگ‌نگار'}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(false)}
+          className="lg:hidden p-1.5 text-[#66625A] hover:text-[#1C1B19] cursor-pointer"
+          aria-label="بستن منو"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-0.5">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = section === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => navigate(item.id)}
+              className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-md text-sm transition-colors cursor-pointer whitespace-nowrap ${
+                active
+                  ? 'bg-[#1F4E46] text-white font-medium'
+                  : 'text-[#66625A] hover:bg-[#F7F6F3] hover:text-[#1C1B19]'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </span>
+              {typeof item.count === 'number' && (
+                <span
+                  className={`text-xs tabular-nums shrink-0 ${
+                    active
+                      ? 'text-white/85'
+                      : item.id === 'alerts' && item.count > 0
+                        ? 'text-[#B45309] font-semibold'
+                        : 'text-[#9A958B]'
+                  }`}
+                >
+                  {toPersianDigits(item.count)}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="p-4 border-t border-[#E5E3DD] space-y-2.5">
+        <PWAInstallButton />
+        <div className="min-w-0 pt-1">
+          <div className="text-xs font-medium text-[#1C1B19] truncate">
+            {user.displayName || 'کاربر تجاری'}
+          </div>
+          <div className="text-[11px] text-[#66625A] truncate font-mono" dir="ltr">
+            {user.email}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => signOut(auth)}
+          className="w-full inline-flex items-center justify-center gap-2 rounded-md border border-[#E5E3DD] bg-white px-3 py-2 text-xs font-medium text-[#66625A] hover:text-[#1C1B19] hover:bg-[#F7F6F3] transition-colors cursor-pointer"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          خروج از حساب
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#F7F6F3] flex pb-16 lg:pb-0">
+      {/* Desktop sidebar */}
+      <aside className="no-print hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile drawer sidebar */}
+      {mobileMenuOpen && (
+        <div className="no-print fixed inset-0 z-50 lg:hidden flex">
+          <div className="fixed inset-0 bg-[#1C1B19]/30" onClick={() => setMobileMenuOpen(false)} />
+          <aside className="relative z-10 w-64 max-w-[85vw] h-full shadow-2xl">
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+
+      {/* Main viewport */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Safe Demo Mode Exit Banner */}
+        {demoMode && (
+          <div className="no-print bg-[#1F4E46] text-white px-4 md:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <span>
+              در حال مشاهده <strong>داده‌های نمونه آزمایشی</strong> هستید — این موارد در حساب واقعی شما ذخیره نشده‌اند.
+            </span>
+            <button
+              type="button"
+              onClick={() => handleToggleDemoMode(false)}
+              className="inline-flex items-center gap-1.5 rounded bg-white px-3 py-1.5 text-xs font-semibold text-[#1F4E46] hover:bg-[#F7F6F3] cursor-pointer whitespace-nowrap"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              خروج از حالت نمونه
+            </button>
+          </div>
+        )}
+
+        {/* One-click Cleanup Banner for Previously Saved Sample Data */}
+        {!demoMode && savedSample.total > 0 && (
+          <div className="no-print bg-[#FFFBEB] border-b border-[#FDE68A] px-4 md:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs text-[#92400E]">
+            <span>
+              <strong>{toPersianDigits(savedSample.total)} رکورد نمونه</strong> (مربوط به بارگذاری قبلی) در حساب شما وجود دارد. می‌توانید با یک کلیک آن‌ها را پاک کنید تا فقط اطلاعات واقعی خودتان بماند.
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              {confirmBannerDelete ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={deletingSample}
+                    onClick={handleDeleteSavedSampleData}
+                    className="rounded bg-[#B91C1C] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#991B1B] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                  >
+                    {deletingSample ? 'در حال حذف...' : 'تأیید حذف نمونه‌ها'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmBannerDelete(false)}
+                    className="rounded border border-[#FDE68A] bg-white px-2.5 py-1.5 text-xs text-[#92400E] cursor-pointer"
+                  >
+                    انصراف
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmBannerDelete(true)}
+                  className="inline-flex items-center gap-1 rounded bg-[#B91C1C] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#991B1B] cursor-pointer whitespace-nowrap"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  خروج و حذف داده‌های نمونه
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <header className="no-print sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-[#E5E3DD] px-4 md:px-8 py-4 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden p-2 rounded-md border border-[#E5E3DD] text-[#1C1B19] cursor-pointer"
+              aria-label="باز کردن منو"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="text-base md:text-lg font-semibold text-[#1C1B19] truncate">
+                  {meta.title}
+                </h1>
+              </div>
+              <p className="hidden sm:block text-xs text-[#66625A] truncate mt-0.5">
+                {meta.subtitle}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="جستجوی سراسری"
+              className="inline-flex items-center gap-2 rounded-md border border-[#E5E3DD] bg-white px-3 py-2 text-xs text-[#66625A] hover:text-[#1C1B19] hover:bg-[#F7F6F3] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">جستجو در کل CRM</span>
+            </button>
+            <span className="hidden xl:inline text-xs text-[#66625A] tabular-nums whitespace-nowrap px-1">
+              {formatJalali(getTodayIso(), true)}
+            </span>
+            <div className="hidden sm:block">
+              <PWAInstallButton compact />
+            </div>
+            <button
+              type="button"
+              onClick={handleExportAll}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#1F4E46] px-3.5 md:px-4 py-2 text-xs font-medium text-white hover:bg-[#173D36] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">خروجی اکسل</span>
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 md:p-8 max-w-[1440px] w-full mx-auto">
+          {section === 'dashboard' && (
+            <DashboardView
+              suppliers={suppliers}
+              buyers={buyers}
+              inventory={inventory}
+              inquiries={inquiries}
+              deals={deals}
+              alerts={alerts}
+              seeding={false}
+              onEnterDemoMode={() => handleToggleDemoMode(true)}
+              onNavigate={navigate}
+              onExportAll={handleExportAll}
+            />
+          )}
+
+          {section === 'alerts' && (
+            <AlertsView
+              alerts={alerts}
+              onNavigate={navigate}
+              onMarkBuyerPriceUpdated={markBuyerPriceUpdatedToday}
+              onConfirmInventoryToday={confirmInventoryToday}
+              onMarkSupplierQueriedToday={markSupplierQueriedToday}
+              onToast={pushToast}
+            />
+          )}
+
+          {section === 'suppliers' && (
+            <SuppliersView
+              suppliers={suppliers}
+              loading={!demoMode && !loadedFlags.suppliers}
+              onSave={saveSupplier}
+              onMarkQueriedToday={markSupplierQueriedToday}
+              onDelete={(id) => handleDelete('suppliers', id, 'تأمین‌کننده')}
+            />
+          )}
+
+          {section === 'buyers' && (
+            <BuyersView
+              buyers={buyers}
+              loading={!demoMode && !loadedFlags.buyers}
+              onSave={saveBuyer}
+              onMarkPriceUpdatedToday={markBuyerPriceUpdatedToday}
+              onDelete={(id) => handleDelete('buyers', id, 'خریدار')}
+              onToast={pushToast}
+            />
+          )}
+
+          {section === 'inventory' && (
+            <InventoryView
+              items={inventory}
+              suppliers={suppliers}
+              loading={!demoMode && !loadedFlags.inventory}
+              onSave={saveInventory}
+              onConfirmToday={confirmInventoryToday}
+              onDelete={(id) => handleDelete('inventory', id, 'قلم موجودی')}
+            />
+          )}
+
+          {section === 'inquiries' && (
+            <InquiriesView
+              inquiries={inquiries}
+              buyers={buyers}
+              suppliers={suppliers}
+              loading={!demoMode && !loadedFlags.inquiries}
+              preferences={preferences}
+              onSave={saveInquiry}
+              onConvertToDeal={(inq) => {
+                if (guardDemoWrite()) return;
+                setDraftFromInquiry(inq);
+                setSection('deals');
+              }}
+              onDelete={(id) => handleDelete('inquiries', id, 'استعلام')}
+            />
+          )}
+
+          {section === 'deals' && (
+            <DealsView
+              deals={deals}
+              buyers={buyers}
+              suppliers={suppliers}
+              loading={!demoMode && !loadedFlags.deals}
+              draftFromInquiry={draftFromInquiry}
+              onClearDraft={() => setDraftFromInquiry(null)}
+              onSave={saveDeal}
+              onDelete={(id) => handleDelete('deals', id, 'معامله')}
+            />
+          )}
+
+          {section === 'analytics' && (
+            <AnalyticsView
+              suppliers={suppliers}
+              buyers={buyers}
+              inventory={inventory}
+              inquiries={inquiries}
+              deals={deals}
+            />
+          )}
+
+          {section === 'calculator' && <CalculatorView onToast={pushToast} />}
+
+          {section === 'excel' && (
+            <ExcelView
+              suppliers={suppliers}
+              buyers={buyers}
+              inventory={inventory}
+              inquiries={inquiries}
+              deals={deals}
+              onImportSuppliers={handleImportSuppliers}
+              onImportBuyers={handleImportBuyers}
+              onToast={pushToast}
+            />
+          )}
+
+          {section === 'settings' && (
+            <SettingsView
+              preferences={preferences}
+              onSavePreferences={handleSavePreferences}
+              demoMode={demoMode}
+              onToggleDemoMode={handleToggleDemoMode}
+              savedSampleCount={savedSample.total}
+              deletingSample={deletingSample}
+              onDeleteSavedSampleData={handleDeleteSavedSampleData}
+              totalRealCount={totalRealCount}
+              deletingAll={deletingAll}
+              onDeleteAllRealData={handleDeleteAllRealData}
+              realData={{
+                suppliers: realSuppliers,
+                buyers: realBuyers,
+                inventory: realInventory,
+                inquiries: realInquiries,
+                deals: realDeals,
+              }}
+              onRestoreBackup={handleRestoreBackup}
+              onToast={pushToast}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Android / Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="ناوبری پایین موبایل"
+        className="no-print lg:hidden fixed bottom-0 right-0 left-0 z-40 bg-white border-t border-[#E5E3DD] grid grid-cols-5 h-16"
+      >
+        {(
+          [
+            { id: 'dashboard' as NavSection, label: 'داشبورد', icon: LayoutDashboard },
+            { id: 'analytics' as NavSection, label: 'نمودارها', icon: BarChart3 },
+            { id: 'alerts' as NavSection, label: 'هشدارها', icon: Bell, badge: alerts.length },
+            { id: 'deals' as NavSection, label: 'مالی', icon: ReceiptText },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = section === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => navigate(item.id)}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] cursor-pointer ${
+                active ? 'text-[#1F4E46] font-semibold' : 'text-[#66625A]'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span>
+                {item.label}
+                {'badge' in item && item.badge > 0 ? ` (${toPersianDigits(item.badge)})` : ''}
+              </span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(true)}
+          className="flex flex-col items-center justify-center gap-0.5 text-[11px] text-[#66625A] cursor-pointer"
+        >
+          <Menu className="h-4 w-4" />
+          <span>سایر</span>
+        </button>
+      </nav>
+
+      <GlobalSearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        suppliers={suppliers}
+        buyers={buyers}
+        inventory={inventory}
+        inquiries={inquiries}
+        deals={deals}
+        onNavigate={navigate}
+      />
+
+      <OfflineIndicator />
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  );
+}
+
+export default function App() {
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+
+  useEffect(() => {
+    void testConnection();
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      setAuthReady(true);
+    });
+    return unsub;
+  }, []);
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#F7F6F3] flex items-center justify-center">
+        <div className="text-center">
+          <div className="text-lg font-bold text-[#1C1B19]">سنگ‌نگار</div>
+          <p className="mt-2 text-xs text-[#66625A]">در حال آماده‌سازی فضای کاری...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <ErrorBoundary>
+      {user ? <CrmWorkspace user={user} /> : <AuthGate />}
+    </ErrorBoundary>
+  );
+}
