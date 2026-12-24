@@ -1,19 +1,25 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, sendEmailVerification, signOut, type User } from 'firebase/auth';
 import {
   BarChart3,
   Bell,
+  BellRing,
   Building2,
   Calculator,
+  CloudUpload,
   FileSpreadsheet,
   FileText,
+  Images,
   Layers,
   LayoutDashboard,
   LogOut,
+  MailCheck,
   Menu,
+  Moon,
   ReceiptText,
   Search,
   Settings,
+  Sun,
   Trash2,
   Users,
   X,
@@ -27,13 +33,24 @@ import {
   sanitizeDealPayload,
   sanitizeInquiryPayload,
   sanitizeInventoryPayload,
+  sanitizeReminderPayload,
   sanitizeSupplierPayload,
   subscribeCollection,
   updateRecord,
 } from './lib/firestoreService';
 import { buildSmartAlerts } from './lib/alerts';
 import { exportFullWorkbook } from './lib/excel';
-import { formatJalali, getTodayIso, toPersianDigits } from './lib/jalali';
+import {
+  addDaysIso,
+  combineIsoDateAndTime,
+  dateToIsoLocal,
+  formatJalali,
+  formatTimeFa,
+  getTodayIso,
+  toPersianDigits,
+} from './lib/jalali';
+import { playSoftReminderChime, showSystemNotification } from './lib/notifications';
+import { AppTheme, loadTheme, saveTheme } from './lib/theme';
 import {
   AppPreferences,
   buildDemoPreviewDataset,
@@ -43,6 +60,8 @@ import {
 } from './lib/preferences';
 import {
   batchDeleteLocalItems,
+  clearLocalDb,
+  countLocalDbRecords,
   createLocalItem,
   deleteLocalItem,
   isLocalModeEnabled,
@@ -53,6 +72,7 @@ import {
 } from './lib/localStore';
 import {
   Buyer,
+  CustomReminder,
   Deal,
   Inquiry,
   InventoryItem,
@@ -69,12 +89,14 @@ import { BuyersView } from './components/BuyersView';
 import { InventoryView } from './components/InventoryView';
 import { InquiriesView } from './components/InquiriesView';
 import { DealsView } from './components/DealsView';
+import { MediaGalleryView } from './components/MediaGalleryView';
 import { ExcelView } from './components/ExcelView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { CalculatorView } from './components/CalculatorView';
 import { SettingsView } from './components/SettingsView';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { LiveClock } from './components/LiveClock';
 
 const NAV_META: Record<NavSection, { title: string; subtitle: string }> = {
   dashboard: { title: 'داشبورد مدیریتی', subtitle: 'خلاصه موجودی، معاملات، سود نهایی و پیگیری‌های فوری' },
@@ -85,6 +107,7 @@ const NAV_META: Record<NavSection, { title: string; subtitle: string }> = {
   inventory: { title: 'موجودی و محصولات', subtitle: 'جدول سوم: اسلب، تایل، کوپ، ابعاد، سورت و شماره بسته/پالت' },
   inquiries: { title: 'استعلام‌ها و پیشنهادهای فروش', subtitle: 'جدول چهارم: مقایسه قیمت تأمین‌کنندگان، چاپ پیش‌فاکتور و پیگیری پاسخ مشتری' },
   deals: { title: 'معاملات و تعهدات مالی', subtitle: 'جدول پنجم: خرید، فروش، هزینه، چک، مطالبات، بدهی و سود نهایی' },
+  gallery: { title: 'گالری و فایل‌های سنگ', subtitle: 'عکس و ویدیوی پالت‌ها و اسلب‌ها از گالری دستگاه یا پوشه فایل سیستم' },
   calculator: { title: 'ماشین‌حساب تجارت سنگ', subtitle: 'محاسبه متراژ، وزن تقریبی محموله، بهای تمام‌شده، سود و قیمت صادراتی' },
   excel: { title: 'خروجی و ورود اکسل', subtitle: 'دریافت فایل اکسل ۵ برگ فارسی یا بارگذاری لیست‌های قدیمی' },
   settings: { title: 'تنظیمات و انتشار', subtitle: 'نصب و ارسال نسخه اندروید، iOS و ویندوز، انتشار در گوگل پلی و کافه بازار، سربرگ و پشتیبان' },
@@ -99,6 +122,7 @@ const VALID_SECTIONS = new Set<NavSection>([
   'inventory',
   'inquiries',
   'deals',
+  'gallery',
   'calculator',
   'excel',
   'settings',
@@ -127,6 +151,12 @@ function CrmWorkspace({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [preferences, setPreferences] = useState<AppPreferences>(loadPreferences);
+  const [theme, setTheme] = useState<AppTheme>(loadTheme);
+
+  const handleSetTheme = useCallback((next: AppTheme) => {
+    setTheme(next);
+    saveTheme(next);
+  }, []);
 
   // Local device DB (works 100% offline / no VPN / no Google account)
   const [localDb, setLocalDb] = useState<LocalDb>(() => (isLocalMode ? loadLocalDb() : {
@@ -135,6 +165,7 @@ function CrmWorkspace({
     inventory: [],
     inquiries: [],
     deals: [],
+    reminders: [],
   }));
 
   // Real Firestore data
@@ -143,6 +174,7 @@ function CrmWorkspace({
   const [cloudInventory, setCloudInventory] = useState<InventoryItem[]>([]);
   const [cloudInquiries, setCloudInquiries] = useState<Inquiry[]>([]);
   const [cloudDeals, setCloudDeals] = useState<Deal[]>([]);
+  const [cloudReminders, setCloudReminders] = useState<CustomReminder[]>([]);
   const [loadedFlags, setLoadedFlags] = useState({
     suppliers: isLocalMode,
     buyers: isLocalMode,
@@ -151,11 +183,25 @@ function CrmWorkspace({
     deals: isLocalMode,
   });
 
+  // Cloud account verification & local-to-cloud sync states
+  const [emailVerified, setEmailVerified] = useState<boolean>(user ? user.emailVerified : true);
+  const [checkingVerify, setCheckingVerify] = useState(false);
+  const [resendingVerify, setResendingVerify] = useState(false);
+  const [pendingLocalSyncCount, setPendingLocalSyncCount] = useState<number>(() =>
+    !isLocalMode && user ? countLocalDbRecords(loadLocalDb()) : 0,
+  );
+  const [syncingLocal, setSyncingLocal] = useState(false);
+
+  // Active due reminder in-app banner
+  const [dueReminderBanner, setDueReminderBanner] = useState<CustomReminder | null>(null);
+  const notifiedKeysRef = useRef<Set<string>>(new Set());
+
   const realSuppliers = isLocalMode ? localDb.suppliers : cloudSuppliers;
   const realBuyers = isLocalMode ? localDb.buyers : cloudBuyers;
   const realInventory = isLocalMode ? localDb.inventory : cloudInventory;
   const realInquiries = isLocalMode ? localDb.inquiries : cloudInquiries;
   const realDeals = isLocalMode ? localDb.deals : cloudDeals;
+  const realReminders = isLocalMode ? localDb.reminders : cloudReminders;
 
   // Safe isolated Demo Preview Mode (never touches real Firestore!)
   const [demoMode, setDemoMode] = useState(false);
@@ -166,6 +212,7 @@ function CrmWorkspace({
   const inventory = demoMode ? demoDataset.inventory : realInventory;
   const inquiries = demoMode ? demoDataset.inquiries : realInquiries;
   const deals = demoMode ? demoDataset.deals : realDeals;
+  const reminders = demoMode ? [] : realReminders;
 
   const savedSample = useMemo(
     () =>
@@ -267,6 +314,14 @@ function CrmWorkspace({
       },
       onErr,
     );
+    const u6 = subscribeCollection<CustomReminder>(
+      'reminders',
+      uid,
+      (items) => {
+        setCloudReminders(items);
+      },
+      () => {},
+    );
 
     return () => {
       u1();
@@ -274,8 +329,19 @@ function CrmWorkspace({
       u3();
       u4();
       u5();
+      u6();
     };
   }, [isLocalMode, user, pushToast]);
+
+  // Keep emailVerified and pending local sync count up to date
+  useEffect(() => {
+    setEmailVerified(user ? user.emailVerified : true);
+    if (!isLocalMode && user) {
+      setPendingLocalSyncCount(countLocalDbRecords(loadLocalDb()));
+    } else {
+      setPendingLocalSyncCount(0);
+    }
+  }, [isLocalMode, user]);
 
   const alerts = useMemo(
     () =>
@@ -685,7 +751,7 @@ function CrmWorkspace({
   };
 
   const handleDelete = async (
-    col: 'suppliers' | 'buyers' | 'inventory' | 'inquiries' | 'deals',
+    col: 'suppliers' | 'buyers' | 'inventory' | 'inquiries' | 'deals' | 'reminders',
     id: string,
     label: string,
   ) => {
@@ -700,6 +766,159 @@ function CrmWorkspace({
       pushToast('success', `${label} حذف شد.`);
     } catch {
       pushToast('error', `حذف ${label} انجام نشد.`);
+    }
+  };
+
+  const saveReminder = useCallback(
+    async (
+      id: string | null,
+      data: Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+    ) => {
+      if (demoMode) {
+        pushToast('error', 'در حالت آزمایشی امکان ذخیره هشدار وجود ندارد.');
+        return;
+      }
+      const payload = sanitizeReminderPayload(data, activeUid);
+      if (isLocalMode) {
+        if (id) {
+          const { ownerId: _o, ...updateFields } = payload;
+          void _o;
+          setLocalDb((prev) => updateLocalItem(prev, 'reminders', id, updateFields));
+          pushToast('success', 'هشدار به‌روزرسانی شد.');
+        } else {
+          setLocalDb((prev) => createLocalItem(prev, 'reminders', 'rem', payload));
+          pushToast('success', `هشدار برای ${formatJalali(payload.dueDate)} ساعت ${formatTimeFa(payload.dueTime)} ثبت شد.`);
+        }
+        return;
+      }
+      try {
+        if (id) {
+          const { ownerId: _o, ...updateFields } = payload;
+          void _o;
+          await updateRecord('reminders', id, updateFields);
+          pushToast('success', 'هشدار به‌روزرسانی شد.');
+        } else {
+          await createRecord('reminders', 'rem', payload);
+          pushToast('success', `هشدار برای ${formatJalali(payload.dueDate)} ساعت ${formatTimeFa(payload.dueTime)} ثبت شد.`);
+        }
+      } catch {
+        pushToast('error', 'ذخیره هشدار انجام نشد. اگر با ایمیل وارد شده‌اید ابتدا ایمیل خود را تأیید کنید.');
+      }
+    },
+    [activeUid, demoMode, isLocalMode, pushToast],
+  );
+
+  const createInlineReminder = useCallback(
+    async (data: Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => {
+      await saveReminder(null, data);
+    },
+    [saveReminder],
+  );
+
+  // Background due reminder scheduler (polls every 20s while app is open)
+  useEffect(() => {
+    if (demoMode) return;
+    const checkDue = () => {
+      const now = Date.now();
+      for (const r of realReminders) {
+        if (r.status === 'done') continue;
+        const dueAt = combineIsoDateAndTime(r.dueDate, r.dueTime);
+        if (!dueAt || dueAt.getTime() > now) continue;
+        const key = `${r.id}_${r.dueDate}_${r.dueTime}`;
+        if (notifiedKeysRef.current.has(key)) continue;
+        if (r.lastNotifiedAt && r.lastNotifiedAt === `${r.dueDate}T${r.dueTime}`) continue;
+
+        notifiedKeysRef.current.add(key);
+        setDueReminderBanner(r);
+        playSoftReminderChime();
+        const body = r.targetLabel ? `${r.targetLabel}${r.notes ? ` — ${r.notes}` : ''}` : r.notes || 'زمان پیگیری این هشدار رسیده است.';
+        void showSystemNotification(`هشدار سنگ‌نگار: ${r.title}`, body, `rem-${r.id}`);
+      }
+    };
+    checkDue();
+    const timer = setInterval(checkDue, 20_000);
+    return () => clearInterval(timer);
+  }, [demoMode, realReminders]);
+
+  const handleResendVerification = async () => {
+    if (!user) return;
+    setResendingVerify(true);
+    try {
+      await sendEmailVerification(user);
+      pushToast('success', 'ایمیل تأیید مجدداً ارسال شد. پوشه Inbox و Spam را بررسی کنید.');
+    } catch {
+      pushToast('error', 'ارسال مجدد ایمیل تأیید انجام نشد. چند دقیقه بعد امتحان کنید.');
+    } finally {
+      setResendingVerify(false);
+    }
+  };
+
+  const handleRecheckVerification = async () => {
+    if (!user) return;
+    setCheckingVerify(true);
+    try {
+      await user.reload();
+      await user.getIdToken(true);
+      const updated = Boolean(auth.currentUser?.emailVerified);
+      setEmailVerified(updated);
+      if (updated) {
+        pushToast('success', 'ایمیل شما تأیید شد! اکنون ذخیره ابری فعال است.');
+      } else {
+        pushToast('error', 'هنوز تأیید ایمیل ثبت نشده است. روی لینک داخل ایمیل کلیک کنید.');
+      }
+    } catch {
+      pushToast('error', 'بررسی وضعیت تأیید ایمیل انجام نشد.');
+    } finally {
+      setCheckingVerify(false);
+    }
+  };
+
+  const handleSyncLocalToCloud = async () => {
+    if (!user || isLocalMode) return;
+    if (!emailVerified) {
+      pushToast('error', 'ابتدا ایمیل حساب کاربری خود را تأیید کنید تا همگام‌سازی ابری مجاز شود.');
+      return;
+    }
+    const localSnapshot = loadLocalDb();
+    const count = countLocalDbRecords(localSnapshot);
+    if (count === 0) {
+      setPendingLocalSyncCount(0);
+      return;
+    }
+    setSyncingLocal(true);
+    try {
+      let pushed = 0;
+      for (const s of localSnapshot.suppliers) {
+        await createRecord('suppliers', 'sup', sanitizeSupplierPayload(s, user.uid));
+        pushed += 1;
+      }
+      for (const b of localSnapshot.buyers) {
+        await createRecord('buyers', 'buy', sanitizeBuyerPayload(b, user.uid));
+        pushed += 1;
+      }
+      for (const i of localSnapshot.inventory) {
+        await createRecord('inventory', 'inv', sanitizeInventoryPayload(i, user.uid));
+        pushed += 1;
+      }
+      for (const q of localSnapshot.inquiries) {
+        await createRecord('inquiries', 'inq', sanitizeInquiryPayload(q, user.uid));
+        pushed += 1;
+      }
+      for (const d of localSnapshot.deals) {
+        await createRecord('deals', 'dl', sanitizeDealPayload(d, user.uid));
+        pushed += 1;
+      }
+      for (const r of localSnapshot.reminders) {
+        await createRecord('reminders', 'rem', sanitizeReminderPayload(r, user.uid));
+        pushed += 1;
+      }
+      clearLocalDb();
+      setPendingLocalSyncCount(0);
+      pushToast('success', `${toPersianDigits(pushed)} رکورد محلی با موفقیت به فضای ابری منتقل شد.`);
+    } catch {
+      pushToast('error', 'همگام‌سازی برخی اطلاعات انجام نشد. اتصال اینترنت را بررسی کرده و دوباره امتحان کنید.');
+    } finally {
+      setSyncingLocal(false);
     }
   };
 
@@ -746,6 +965,9 @@ function CrmWorkspace({
     }
   };
 
+  const activeRemindersCount = reminders.filter((r) => r.status !== 'done').length;
+  const totalAlertsBadge = alerts.length + activeRemindersCount;
+
   const navItems: Array<{
     id: NavSection;
     label: string;
@@ -754,12 +976,13 @@ function CrmWorkspace({
   }> = [
     { id: 'dashboard', label: 'داشبورد مدیریتی', icon: LayoutDashboard },
     { id: 'analytics', label: 'نمودارها و تحلیل', icon: BarChart3 },
-    { id: 'alerts', label: 'هشدارها و پیگیری', icon: Bell, count: alerts.length },
+    { id: 'alerts', label: 'هشدارها و پیگیری', icon: Bell, count: totalAlertsBadge },
     { id: 'suppliers', label: 'تأمین‌کنندگان', icon: Building2, count: suppliers.length },
     { id: 'buyers', label: 'خریداران', icon: Users, count: buyers.length },
     { id: 'inventory', label: 'موجودی و محصولات', icon: Layers, count: inventory.length },
     { id: 'inquiries', label: 'استعلام و پیشنهاد', icon: FileText, count: inquiries.length },
     { id: 'deals', label: 'معاملات و مالی', icon: ReceiptText, count: deals.length },
+    { id: 'gallery', label: 'گالری و فایل‌های سنگ', icon: Images },
     { id: 'calculator', label: 'ماشین‌حساب سنگ', icon: Calculator },
     { id: 'excel', label: 'خروجی و ورود اکسل', icon: FileSpreadsheet },
     { id: 'settings', label: 'تنظیمات و انتشار', icon: Settings },
@@ -923,6 +1146,156 @@ function CrmWorkspace({
           </div>
         )}
 
+        {/* Email verification reminder banner for new Email/Password accounts */}
+        {!isLocalMode && user && !emailVerified && (
+          <div className="no-print bg-[#FFFBEB] border-b border-[#FDE68A] px-4 md:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs text-[#92400E]">
+            <span className="inline-flex items-center gap-2">
+              <MailCheck className="h-4 w-4 shrink-0" />
+              <span>
+                برای فعال‌شدن ذخیره ابری اطلاعات، لطفاً لینک ارسال‌شده به <strong className="font-mono" dir="ltr">{user.email}</strong> را تأیید کنید.
+              </span>
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={resendingVerify}
+                onClick={handleResendVerification}
+                className="rounded border border-[#FDE68A] bg-white px-3 py-1.5 text-xs font-medium text-[#92400E] hover:bg-[#FEF3C7] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                {resendingVerify ? 'در حال ارسال...' : 'ارسال مجدد ایمیل'}
+              </button>
+              <button
+                type="button"
+                disabled={checkingVerify}
+                onClick={handleRecheckVerification}
+                className="rounded bg-[#1F4E46] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#173D36] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                {checkingVerify ? 'در حال بررسی...' : 'تأیید کردم، بررسی مجدد'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Unified Local -> Cloud Sync banner */}
+        {!isLocalMode && user && pendingLocalSyncCount > 0 && (
+          <div className="no-print bg-[#F0FDF4] border-b border-[#BBF7D0] px-4 md:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs text-[#15803D]">
+            <span className="inline-flex items-center gap-2">
+              <CloudUpload className="h-4 w-4 shrink-0" />
+              <span>
+                <strong>{toPersianDigits(pendingLocalSyncCount)} رکورد محلی</strong> روی این دستگاه یافت شد. می‌توانید همه را با یک کلیک به حساب ابری خود منتقل کنید.
+              </span>
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={syncingLocal}
+                onClick={handleSyncLocalToCloud}
+                className="rounded bg-[#1F4E46] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#173D36] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                {syncingLocal ? 'در حال همگام‌سازی...' : 'همگام‌سازی به فضای ابری'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingLocalSyncCount(0)}
+                className="rounded border border-[#BBF7D0] bg-white px-2.5 py-1.5 text-xs text-[#15803D] cursor-pointer"
+              >
+                فعلاً نه
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Active due custom reminder in-app banner */}
+        {dueReminderBanner && (
+          <div className="no-print bg-[#1F4E46] text-white px-4 md:px-8 py-3 flex flex-wrap items-center justify-between gap-3 text-xs shadow-sm">
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <BellRing className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                <strong>هشدار سررسید:</strong> {dueReminderBanner.title}
+                {dueReminderBanner.targetLabel ? ` (${dueReminderBanner.targetLabel})` : ''}
+                {' · '}ساعت {formatTimeFa(dueReminderBanner.dueTime)}
+              </span>
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={async () => {
+                  const r = dueReminderBanner;
+                  const next = new Date(Date.now() + 15 * 60_000);
+                  await saveReminder(r.id, {
+                    title: r.title,
+                    notes: r.notes,
+                    targetType: r.targetType,
+                    targetId: r.targetId,
+                    targetLabel: r.targetLabel,
+                    dueDate: dateToIsoLocal(next),
+                    dueTime: `${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}`,
+                    priority: r.priority,
+                    status: 'snoozed',
+                    lastNotifiedAt: '',
+                  });
+                  setDueReminderBanner(null);
+                }}
+                className="rounded border border-white/30 px-2.5 py-1 text-[11px] hover:bg-white/10 cursor-pointer whitespace-nowrap"
+              >
+                +۱۵ دقیقه
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const r = dueReminderBanner;
+                  await saveReminder(r.id, {
+                    title: r.title,
+                    notes: r.notes,
+                    targetType: r.targetType,
+                    targetId: r.targetId,
+                    targetLabel: r.targetLabel,
+                    dueDate: addDaysIso(1),
+                    dueTime: r.dueTime,
+                    priority: r.priority,
+                    status: 'snoozed',
+                    lastNotifiedAt: '',
+                  });
+                  setDueReminderBanner(null);
+                }}
+                className="rounded border border-white/30 px-2.5 py-1 text-[11px] hover:bg-white/10 cursor-pointer whitespace-nowrap"
+              >
+                فردا
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const r = dueReminderBanner;
+                  await saveReminder(r.id, {
+                    title: r.title,
+                    notes: r.notes,
+                    targetType: r.targetType,
+                    targetId: r.targetId,
+                    targetLabel: r.targetLabel,
+                    dueDate: r.dueDate,
+                    dueTime: r.dueTime,
+                    priority: r.priority,
+                    status: 'done',
+                    lastNotifiedAt: `${r.dueDate}T${r.dueTime}`,
+                  });
+                  setDueReminderBanner(null);
+                }}
+                className="rounded bg-white px-3 py-1 text-[11px] font-semibold text-[#1F4E46] hover:bg-[#F7F6F3] cursor-pointer whitespace-nowrap"
+              >
+                انجام شد
+              </button>
+              <button
+                type="button"
+                onClick={() => setDueReminderBanner(null)}
+                aria-label="بستن اعلان"
+                className="p-1 text-white/80 hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         <header className="no-print sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-[#E5E3DD] px-4 md:px-8 py-4 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -942,10 +1315,25 @@ function CrmWorkspace({
               <p className="hidden sm:block text-xs text-[#66625A] truncate mt-0.5">
                 {meta.subtitle}
               </p>
+              <div className="sm:hidden mt-0.5">
+                <LiveClock compact />
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden xl:block">
+              <LiveClock />
+            </div>
+            <button
+              type="button"
+              onClick={() => handleSetTheme(theme === 'dark' ? 'light' : 'dark')}
+              aria-label={theme === 'dark' ? 'تغییر به تم روشن' : 'تغییر به تم تاریک'}
+              title={theme === 'dark' ? 'تغییر به تم روشن' : 'تغییر به تم تاریک'}
+              className="inline-flex items-center justify-center rounded-md border border-[#E5E3DD] bg-white p-2 text-[#66625A] hover:text-[#1C1B19] hover:bg-[#F7F6F3] transition-colors cursor-pointer shrink-0"
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
@@ -955,9 +1343,6 @@ function CrmWorkspace({
               <Search className="h-3.5 w-3.5" />
               <span className="hidden md:inline">جستجو در کل CRM</span>
             </button>
-            <span className="hidden xl:inline text-xs text-[#66625A] tabular-nums whitespace-nowrap px-1">
-              {formatJalali(getTodayIso(), true)}
-            </span>
             <div className="hidden sm:block">
               <PWAInstallButton compact />
             </div>
@@ -991,10 +1376,18 @@ function CrmWorkspace({
           {section === 'alerts' && (
             <AlertsView
               alerts={alerts}
+              reminders={reminders}
+              suppliers={suppliers}
+              buyers={buyers}
+              inventory={inventory}
+              inquiries={inquiries}
+              deals={deals}
               onNavigate={navigate}
               onMarkBuyerPriceUpdated={markBuyerPriceUpdatedToday}
               onConfirmInventoryToday={confirmInventoryToday}
               onMarkSupplierQueriedToday={markSupplierQueriedToday}
+              onSaveReminder={saveReminder}
+              onDeleteReminder={(id) => handleDelete('reminders', id, 'هشدار')}
               onToast={pushToast}
             />
           )}
@@ -1006,6 +1399,7 @@ function CrmWorkspace({
               onSave={saveSupplier}
               onMarkQueriedToday={markSupplierQueriedToday}
               onDelete={(id) => handleDelete('suppliers', id, 'تأمین‌کننده')}
+              onCreateReminder={createInlineReminder}
             />
           )}
 
@@ -1016,6 +1410,7 @@ function CrmWorkspace({
               onSave={saveBuyer}
               onMarkPriceUpdatedToday={markBuyerPriceUpdatedToday}
               onDelete={(id) => handleDelete('buyers', id, 'خریدار')}
+              onCreateReminder={createInlineReminder}
               onToast={pushToast}
             />
           )}
@@ -1028,6 +1423,8 @@ function CrmWorkspace({
               onSave={saveInventory}
               onConfirmToday={confirmInventoryToday}
               onDelete={(id) => handleDelete('inventory', id, 'قلم موجودی')}
+              onCreateReminder={createInlineReminder}
+              onToast={pushToast}
             />
           )}
 
@@ -1045,6 +1442,7 @@ function CrmWorkspace({
                 setSection('deals');
               }}
               onDelete={(id) => handleDelete('inquiries', id, 'استعلام')}
+              onCreateReminder={createInlineReminder}
             />
           )}
 
@@ -1058,6 +1456,14 @@ function CrmWorkspace({
               onClearDraft={() => setDraftFromInquiry(null)}
               onSave={saveDeal}
               onDelete={(id) => handleDelete('deals', id, 'معامله')}
+              onCreateReminder={createInlineReminder}
+            />
+          )}
+
+          {section === 'gallery' && (
+            <MediaGalleryView
+              inventory={inventory}
+              onToast={pushToast}
             />
           )}
 
@@ -1090,6 +1496,8 @@ function CrmWorkspace({
             <SettingsView
               preferences={preferences}
               onSavePreferences={handleSavePreferences}
+              theme={theme}
+              onChangeTheme={handleSetTheme}
               demoMode={demoMode}
               onToggleDemoMode={handleToggleDemoMode}
               savedSampleCount={savedSample.total}
@@ -1121,7 +1529,7 @@ function CrmWorkspace({
           [
             { id: 'dashboard' as NavSection, label: 'داشبورد', icon: LayoutDashboard },
             { id: 'analytics' as NavSection, label: 'نمودارها', icon: BarChart3 },
-            { id: 'alerts' as NavSection, label: 'هشدارها', icon: Bell, badge: alerts.length },
+            { id: 'alerts' as NavSection, label: 'هشدارها', icon: Bell, badge: totalAlertsBadge },
             { id: 'deals' as NavSection, label: 'مالی', icon: ReceiptText },
           ] as const
         ).map((item) => {
@@ -1178,12 +1586,16 @@ export default function App() {
 
   useEffect(() => {
     if (localMode) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setAuthReady(true);
+      return;
+    }
     let cancelled = false;
     void testConnection();
-    // Safety timeout so users on restricted networks never stay stuck on loading
+    // Fast safety timeout so users on restricted networks reach Local Mode without waiting
     const timer = setTimeout(() => {
       if (!cancelled) setAuthReady(true);
-    }, 3500);
+    }, 1500);
     const unsub = onAuthStateChanged(auth, (u) => {
       if (!cancelled) {
         setUser(u);

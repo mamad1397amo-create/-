@@ -21,6 +21,7 @@ export type NavSection =
   | 'inventory'
   | 'inquiries'
   | 'deals'
+  | 'gallery'
   | 'calculator'
   | 'excel'
   | 'settings';
@@ -28,8 +29,8 @@ export type NavSection =
 export interface BaseEntity {
   id: string;
   ownerId: string;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
+  createdAt?: Timestamp | string | Date | null;
+  updatedAt?: Timestamp | string | Date | null;
 }
 
 export interface Supplier extends BaseEntity {
@@ -81,6 +82,7 @@ export interface InventoryItem extends BaseEntity {
   unitPrice: number;
   stockConfirmedDate: string; // YYYY-MM-DD
   status: InventoryStatus;
+  imageDataUrl?: string; // compressed JPEG/PNG/WebP data URL
 }
 
 export interface SupplierQuote {
@@ -151,6 +153,10 @@ export const LIMITS = {
   dealCode: 40,
   title: 200,
   checkNumber: 80,
+  reminderTitle: 160,
+  reminderNotes: 600,
+  targetLabel: 160,
+  imageDataUrl: 200_000,
   maxArrayItems: 10,
   maxMoney: 100_000_000_000_000,
   maxVolume: 10_000_000,
@@ -253,6 +259,44 @@ export const STONE_TYPE_OPTIONS = [
   'مرمر (انیکس)',
   'لایم‌استون',
 ];
+
+export type ReminderTargetType = 'supplier' | 'buyer' | 'inventory' | 'inquiry' | 'deal' | 'custom';
+export type ReminderPriority = 'low' | 'normal' | 'high';
+export type ReminderStatus = 'pending' | 'snoozed' | 'done';
+
+export interface CustomReminder extends BaseEntity {
+  title: string;
+  notes: string;
+  targetType: ReminderTargetType;
+  targetId: string;
+  targetLabel: string;
+  dueDate: string; // YYYY-MM-DD
+  dueTime: string; // HH:MM (24h)
+  priority: ReminderPriority;
+  status: ReminderStatus;
+  lastNotifiedAt: string;
+}
+
+export const REMINDER_TARGET_LABELS: Record<ReminderTargetType, string> = {
+  custom: 'یادآور عمومی',
+  supplier: 'تأمین‌کننده',
+  buyer: 'خریدار',
+  inventory: 'موجودی سنگ',
+  inquiry: 'استعلام',
+  deal: 'معامله / چک',
+};
+
+export const REMINDER_PRIORITY_LABELS: Record<ReminderPriority, string> = {
+  low: 'عادی',
+  normal: 'متوسط',
+  high: 'فوری',
+};
+
+export const REMINDER_STATUS_LABELS: Record<ReminderStatus, string> = {
+  pending: 'در انتظار',
+  snoozed: 'تعویق‌شده',
+  done: 'انجام‌شده',
+};
 
 export interface SmartAlert {
   id: string;

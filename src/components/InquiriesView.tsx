@@ -4,6 +4,7 @@ import { QuotePrintModal } from './QuotePrintModal';
 import { AppPreferences } from '../lib/preferences';
 import {
   Buyer,
+  CustomReminder,
   INQUIRY_STATUS_LABELS,
   Inquiry,
   InquiryStatus,
@@ -11,9 +12,10 @@ import {
   Supplier,
   SupplierQuote,
 } from '../types/crm';
-import { formatJalali, formatNumberFa, formatToman, getTodayIso, toPersianDigits } from '../lib/jalali';
+import { formatJalali, formatJalaliDateTime, formatNumberFa, formatToman, getTodayIso, toPersianDigits } from '../lib/jalali';
 import { exportSingleTable } from '../lib/excel';
 import { Drawer } from './Drawer';
+import { createEmptyInlineReminder, InlineReminderDraft, InlineReminderSection } from './InlineReminderSection';
 import {
   DateField,
   EmptyState,
@@ -36,6 +38,7 @@ interface InquiriesViewProps {
   onSave: (id: string | null, data: Omit<Inquiry, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
   onConvertToDeal: (inquiry: Inquiry) => void;
   onDelete: (id: string) => Promise<void>;
+  onCreateReminder?: (data: Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
 }
 
 const BLANK: Omit<Inquiry, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> = {
@@ -63,6 +66,7 @@ export function InquiriesView({
   onSave,
   onConvertToDeal,
   onDelete,
+  onCreateReminder,
 }: InquiriesViewProps) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | InquiryStatus>('all');
@@ -70,6 +74,7 @@ export function InquiriesView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isConvertedLocked, setIsConvertedLocked] = useState(false);
   const [form, setForm] = useState(BLANK);
+  const [reminderDraft, setReminderDraft] = useState<InlineReminderDraft>(createEmptyInlineReminder);
   const [newQuote, setNewQuote] = useState<SupplierQuote>({
     supplierName: '',
     price: 0,
@@ -105,6 +110,7 @@ export function InquiriesView({
       nextFollowUpDate: getTodayIso(),
     });
     setNewQuote({ supplierName: suppliers[0]?.companyName || '', price: 0, date: getTodayIso(), note: '' });
+    setReminderDraft(createEmptyInlineReminder(getTodayIso()));
     setDrawerOpen(true);
   };
 
@@ -127,6 +133,7 @@ export function InquiriesView({
       status: item.status,
     });
     setNewQuote({ supplierName: suppliers[0]?.companyName || '', price: 0, date: getTodayIso(), note: '' });
+    setReminderDraft(createEmptyInlineReminder(item.nextFollowUpDate || getTodayIso()));
     setDrawerOpen(true);
   };
 
@@ -149,6 +156,20 @@ export function InquiriesView({
     setSaving(true);
     try {
       await onSave(editingId, form);
+      if (reminderDraft.enabled && onCreateReminder) {
+        await onCreateReminder({
+          title: reminderDraft.title.trim() || `پیگیری استعلام ${form.inquiryCode || form.buyerName}`,
+          notes: reminderDraft.notes.trim(),
+          targetType: 'inquiry',
+          targetId: editingId || '',
+          targetLabel: `${form.inquiryCode} — ${form.buyerName || form.requestedProduct}`,
+          dueDate: reminderDraft.dueDate || form.nextFollowUpDate || getTodayIso(),
+          dueTime: reminderDraft.dueTime || '09:00',
+          priority: reminderDraft.priority,
+          status: 'pending',
+          lastNotifiedAt: '',
+        });
+      }
       setDrawerOpen(false);
     } finally {
       setSaving(false);
@@ -235,6 +256,11 @@ export function InquiriesView({
                     <td className="px-4 py-3 align-top whitespace-nowrap">
                       <div className="font-mono text-xs text-[#66625A]">{q.inquiryCode}</div>
                       <div className="mt-0.5 font-medium text-[#1C1B19]">{q.buyerName || '—'}</div>
+                      {q.createdAt && (
+                        <div className="mt-1 text-[10px] text-[#9A958B] tabular-nums">
+                          ثبت: {formatJalaliDateTime(q.createdAt)}
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 py-3 align-top max-w-[230px]">
                       <div className="text-xs text-[#1C1B19] line-clamp-2">{q.requestedProduct}</div>
@@ -565,6 +591,14 @@ export function InquiriesView({
               maxLength={LIMITS.customerResponse}
             />
           </Field>
+
+          {onCreateReminder && (
+            <InlineReminderSection
+              draft={reminderDraft}
+              onChange={setReminderDraft}
+              defaultTitlePlaceholder={`یادآور پیگیری استعلام ${form.inquiryCode || ''}`}
+            />
+          )}
         </form>
       </Drawer>
 

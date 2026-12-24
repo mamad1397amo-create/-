@@ -57,6 +57,14 @@ service cloud.firestore {
       return val is string && val.size() <= 40 && (val == '' || val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
     }
 
+    function isValidTimeStr(val) {
+      return val is string && val.size() <= 10 && val.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    function isValidImageDataUrl(val) {
+      return val is string && val.size() <= 200000 && (val == '' || val.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'));
+    }
+
     // --- Entity Validation Blueprints (matching firebase-blueprint.json) ---
     function isValidSupplier(data) {
       return data.keys().hasAll([
@@ -130,7 +138,8 @@ service cloud.firestore {
           'ownerId', 'stoneName', 'stoneCategory', 'supplierId', 'supplierName',
           'quarryOrigin', 'productForm', 'finish', 'dimensions', 'thicknessMm',
           'sortGrade', 'quantity', 'areaSqm', 'appearanceNotes', 'bundleCode',
-          'location', 'unitPrice', 'stockConfirmedDate', 'status', 'createdAt', 'updatedAt'
+          'location', 'unitPrice', 'stockConfirmedDate', 'status', 'imageDataUrl',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.ownerId) &&
         data.ownerId == request.auth.uid &&
@@ -152,6 +161,7 @@ service cloud.firestore {
         isMoney(data.unitPrice) &&
         isValidDateStr(data.stockConfirmedDate) &&
         data.status in ['available', 'reserved', 'soldout'] &&
+        (!('imageDataUrl' in data) || isValidImageDataUrl(data.imageDataUrl)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -223,6 +233,33 @@ service cloud.firestore {
         isStr(data.checkNumber, 0, 80) &&
         data.settlementStatus in ['unsettled', 'partial', 'check_pending', 'overdue', 'settled'] &&
         isStr(data.notes, 0, 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidReminder(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'notes', 'targetType', 'targetId', 'targetLabel',
+          'dueDate', 'dueTime', 'priority', 'status', 'lastNotifiedAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'title', 'notes', 'targetType', 'targetId', 'targetLabel',
+          'dueDate', 'dueTime', 'priority', 'status', 'lastNotifiedAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        isStr(data.title, 1, 160) &&
+        isStr(data.notes, 0, 600) &&
+        data.targetType in ['supplier', 'buyer', 'inventory', 'inquiry', 'deal', 'custom'] &&
+        isValidOptionalRef(data.targetId) &&
+        isStr(data.targetLabel, 0, 160) &&
+        data.dueDate is string && data.dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        isValidTimeStr(data.dueTime) &&
+        data.priority in ['low', 'normal', 'high'] &&
+        data.status in ['pending', 'snoozed', 'done'] &&
+        isStr(data.lastNotifiedAt, 0, 40) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -304,7 +341,7 @@ service cloud.firestore {
             'stoneName', 'stoneCategory', 'supplierId', 'supplierName', 'quarryOrigin',
             'productForm', 'finish', 'dimensions', 'thicknessMm', 'sortGrade',
             'quantity', 'areaSqm', 'appearanceNotes', 'bundleCode', 'location',
-            'unitPrice', 'stockConfirmedDate', 'status', 'updatedAt'
+            'unitPrice', 'stockConfirmedDate', 'status', 'imageDataUrl', 'updatedAt'
           ])
         );
       allow delete: if isVerifiedUser() && isValidId(itemId) && existing().ownerId == request.auth.uid;
@@ -367,6 +404,34 @@ service cloud.firestore {
           ]))
         );
       allow delete: if isVerifiedUser() && isValidId(dealId) && existing().ownerId == request.auth.uid;
+    }
+
+    // --- Collection 6: Custom Scheduled Reminders ---
+    match /reminders/{reminderId} {
+      allow get: if isSignedIn() && isValidId(reminderId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(reminderId)
+        && isValidReminder(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(reminderId)
+        && isValidReminder(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastNotifiedAt', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['dueDate', 'dueTime', 'status', 'lastNotifiedAt', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'notes', 'targetType', 'targetId', 'targetLabel',
+            'dueDate', 'dueTime', 'priority', 'status', 'lastNotifiedAt', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(reminderId) && existing().ownerId == request.auth.uid;
     }
   }
 }

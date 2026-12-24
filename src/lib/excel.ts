@@ -18,7 +18,7 @@ import {
   TRUST_LEVEL_LABELS,
   computeDealMetrics,
 } from '../types/crm';
-import { formatJalali, getTodayIso } from './jalali';
+import { formatJalali, formatJalaliDateTime, getTodayIso } from './jalali';
 
 function setRtlSheet(ws: XLSX.WorkSheet) {
   ws['!views'] = [{ rightToLeft: true }];
@@ -50,6 +50,8 @@ function suppliersToRows(items: Supplier[]) {
     'موجودی تأییدشده': s.inventorySummary,
     'آخرین استعلام (شمسی)': formatJalali(s.lastInquiryDate),
     'آخرین استعلام (میلادی)': s.lastInquiryDate,
+    'تاریخ و ساعت ثبت': formatJalaliDateTime(s.createdAt),
+    'آخرین ویرایش': formatJalaliDateTime(s.updatedAt),
     'توضیحات': s.notes,
   }));
 }
@@ -69,6 +71,8 @@ function buyersToRows(items: Buyer[]) {
     'سابقه معاملات': b.transactionHistory,
     'آخرین به‌روزرسانی قیمت (شمسی)': formatJalali(b.lastPriceUpdateDate),
     'آخرین به‌روزرسانی قیمت (میلادی)': b.lastPriceUpdateDate,
+    'تاریخ و ساعت ثبت': formatJalaliDateTime(b.createdAt),
+    'آخرین ویرایش': formatJalaliDateTime(b.updatedAt),
     'یادداشت': b.notes,
   }));
 }
@@ -93,6 +97,8 @@ function inventoryToRows(items: InventoryItem[]) {
     'تاریخ تأیید موجودی (شمسی)': formatJalali(i.stockConfirmedDate),
     'تاریخ تأیید موجودی (میلادی)': i.stockConfirmedDate,
     'وضعیت': INVENTORY_STATUS_LABELS[i.status],
+    'تاریخ و ساعت ثبت': formatJalaliDateTime(i.createdAt),
+    'آخرین ویرایش': formatJalaliDateTime(i.updatedAt),
   }));
 }
 
@@ -110,6 +116,8 @@ function inquiriesToRows(items: Inquiry[]) {
     'تاریخ پیگیری بعدی (شمسی)': formatJalali(q.nextFollowUpDate),
     'پاسخ مشتری': q.customerResponse,
     'نتیجه / وضعیت': INQUIRY_STATUS_LABELS[q.status],
+    'تاریخ و ساعت ثبت': formatJalaliDateTime(q.createdAt),
+    'آخرین ویرایش': formatJalaliDateTime(q.updatedAt),
   }));
 }
 
@@ -135,6 +143,8 @@ function dealsToRows(items: Deal[]) {
       'سررسید (شمسی)': formatJalali(d.dueDate),
       'سررسید (میلادی)': d.dueDate,
       'وضعیت تسویه': SETTLEMENT_STATUS_LABELS[d.settlementStatus],
+      'تاریخ و ساعت ثبت': formatJalaliDateTime(d.createdAt),
+      'آخرین ویرایش': formatJalaliDateTime(d.updatedAt),
       'یادداشت': d.notes,
     };
   });

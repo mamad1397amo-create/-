@@ -4,13 +4,15 @@ import {
   ACTIVITY_TYPE_LABELS,
   ActivityType,
   Buyer,
+  CustomReminder,
   LIMITS,
   PAYMENT_TERMS_LABELS,
   PaymentTerms,
 } from '../types/crm';
-import { daysDiffFromToday, formatCompactToman, formatJalali, getTodayIso, toPersianDigits } from '../lib/jalali';
+import { daysDiffFromToday, formatCompactToman, formatJalali, formatJalaliDateTime, getTodayIso, toPersianDigits } from '../lib/jalali';
 import { exportSingleTable } from '../lib/excel';
 import { Drawer } from './Drawer';
+import { createEmptyInlineReminder, InlineReminderDraft, InlineReminderSection } from './InlineReminderSection';
 import {
   DateField,
   EmptyState,
@@ -29,6 +31,7 @@ interface BuyersViewProps {
   onSave: (id: string | null, data: Omit<Buyer, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
   onMarkPriceUpdatedToday: (id: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
+  onCreateReminder?: (data: Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
   onToast: (kind: 'success' | 'error', text: string) => void;
 }
 
@@ -54,6 +57,7 @@ export function BuyersView({
   onSave,
   onMarkPriceUpdatedToday,
   onDelete,
+  onCreateReminder,
   onToast,
 }: BuyersViewProps) {
   const [search, setSearch] = useState('');
@@ -62,6 +66,7 @@ export function BuyersView({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(BLANK);
+  const [reminderDraft, setReminderDraft] = useState<InlineReminderDraft>(createEmptyInlineReminder);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -86,6 +91,7 @@ export function BuyersView({
   const openNew = () => {
     setEditingId(null);
     setForm({ ...BLANK, lastPriceUpdateDate: getTodayIso() });
+    setReminderDraft(createEmptyInlineReminder(getTodayIso()));
     setDrawerOpen(true);
   };
 
@@ -106,6 +112,7 @@ export function BuyersView({
       lastPriceUpdateDate: b.lastPriceUpdateDate,
       notes: b.notes,
     });
+    setReminderDraft(createEmptyInlineReminder(getTodayIso()));
     setDrawerOpen(true);
   };
 
@@ -128,6 +135,20 @@ export function BuyersView({
         ...form,
         priceMax: Math.max(form.priceMin, form.priceMax),
       });
+      if (reminderDraft.enabled && onCreateReminder) {
+        await onCreateReminder({
+          title: reminderDraft.title.trim() || `پیگیری و ارسال قیمت برای ${form.companyName}`,
+          notes: reminderDraft.notes.trim(),
+          targetType: 'buyer',
+          targetId: editingId || '',
+          targetLabel: form.companyName,
+          dueDate: reminderDraft.dueDate || getTodayIso(),
+          dueTime: reminderDraft.dueTime || '09:00',
+          priority: reminderDraft.priority,
+          status: 'pending',
+          lastNotifiedAt: '',
+        });
+      }
       setDrawerOpen(false);
     } finally {
       setSaving(false);
@@ -227,6 +248,11 @@ export function BuyersView({
                     <td className="px-4 py-3 align-top">
                       <div className="font-medium text-[#1C1B19]">{b.companyName}</div>
                       <div className="mt-0.5 text-xs text-[#66625A]">{ACTIVITY_TYPE_LABELS[b.activityType]}</div>
+                      {b.createdAt && (
+                        <div className="mt-1 text-[10px] text-[#9A958B] tabular-nums whitespace-nowrap">
+                          ثبت: {formatJalaliDateTime(b.createdAt)}
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 py-3 align-top whitespace-nowrap">
                       <div className="text-xs text-[#1C1B19]">{b.contactPerson || '—'}</div>
@@ -469,6 +495,14 @@ export function BuyersView({
               maxLength={LIMITS.notes}
             />
           </Field>
+
+          {onCreateReminder && (
+            <InlineReminderSection
+              draft={reminderDraft}
+              onChange={setReminderDraft}
+              defaultTitlePlaceholder={`یادآور پیگیری ${form.companyName || 'خریدار'}`}
+            />
+          )}
         </form>
       </Drawer>
     </div>

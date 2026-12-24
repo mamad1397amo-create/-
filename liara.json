@@ -1,0 +1,8 @@
+{
+  "platform": "static",
+  "app": "sangnegar-crm",
+  "build": {
+    "command": "npm run build",
+    "outputDir": "dist"
+  }
+}

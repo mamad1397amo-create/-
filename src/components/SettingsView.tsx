@@ -9,15 +9,18 @@ import {
   Eye,
   LogOut,
   Monitor,
+  Moon,
   RotateCcw,
   Share2,
   ShieldCheck,
   Smartphone,
   Square,
+  Sun,
   TabletSmartphone,
   Trash2,
   Upload,
 } from 'lucide-react';
+import { AppTheme } from '../lib/theme';
 import {
   AppPreferences,
   DEFAULT_PREFERENCES,
@@ -31,6 +34,8 @@ import { PWAInstallButton } from './PWAInstallButton';
 interface SettingsViewProps {
   preferences: AppPreferences;
   onSavePreferences: (prefs: AppPreferences) => void;
+  theme?: AppTheme;
+  onChangeTheme?: (theme: AppTheme) => void;
   demoMode: boolean;
   onToggleDemoMode: (active: boolean) => void;
   savedSampleCount: number;
@@ -105,6 +110,8 @@ function loadStoreChecklist(): Record<string, boolean> {
 export function SettingsView({
   preferences,
   onSavePreferences,
+  theme = 'light',
+  onChangeTheme,
   demoMode,
   onToggleDemoMode,
   savedSampleCount,
@@ -298,6 +305,44 @@ export function SettingsView({
 
   return (
     <div className="space-y-6 animate-fade-in">
+      {/* Appearance: Light / Dark Stone Theme */}
+      {onChangeTheme && (
+        <section className="bg-white border border-[#E5E3DD] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-base font-semibold text-[#1C1B19]">ظاهر و تم صفحه</h2>
+            <p className="mt-1 text-xs text-[#66625A]">
+              بین تم روشن (سنگ آلاباستر) و تم تاریک (سنگ بازالت) جابه‌جا شوید؛ پیش‌فاکتور چاپی همیشه با پس‌زمینه سفید چاپ می‌شود.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 border border-[#E5E3DD] bg-[#F7F6F3] p-1 rounded-md gap-1 shrink-0 min-w-[240px]">
+            <button
+              type="button"
+              onClick={() => onChangeTheme('light')}
+              className={`inline-flex items-center justify-center gap-2 rounded px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                theme === 'light'
+                  ? 'bg-white text-[#1C1B19] border border-[#E5E3DD]'
+                  : 'text-[#66625A] hover:text-[#1C1B19] border border-transparent'
+              }`}
+            >
+              <Sun className="h-3.5 w-3.5 text-[#B45309]" />
+              تم روشن
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeTheme('dark')}
+              className={`inline-flex items-center justify-center gap-2 rounded px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                theme === 'dark'
+                  ? 'bg-white text-[#1C1B19] border border-[#E5E3DD]'
+                  : 'text-[#66625A] hover:text-[#1C1B19] border border-transparent'
+              }`}
+            >
+              <Moon className="h-3.5 w-3.5 text-[#1F4E46]" />
+              تم تاریک
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* Section 1: Safe Demo Mode & Sample Data Cleanup */}
       <section className="bg-white border border-[#E5E3DD] p-6 space-y-5">
         <div className="border-b border-[#E5E3DD] pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

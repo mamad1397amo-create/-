@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { FileSpreadsheet, Pencil, Plus, Search, Trash2, Check } from 'lucide-react';
 import {
+  CustomReminder,
   LIMITS,
   PRODUCT_OPTIONS,
   SALE_TERMS_LABELS,
@@ -10,9 +11,10 @@ import {
   TRUST_LEVEL_LABELS,
   TrustLevel,
 } from '../types/crm';
-import { daysDiffFromToday, formatJalali, getTodayIso, toPersianDigits } from '../lib/jalali';
+import { daysDiffFromToday, formatJalali, formatJalaliDateTime, getTodayIso, toPersianDigits } from '../lib/jalali';
 import { exportSingleTable } from '../lib/excel';
 import { Drawer } from './Drawer';
+import { createEmptyInlineReminder, InlineReminderDraft, InlineReminderSection } from './InlineReminderSection';
 import {
   DateField,
   EmptyState,
@@ -31,6 +33,7 @@ interface SuppliersViewProps {
   onSave: (id: string | null, data: Omit<Supplier, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
   onMarkQueriedToday: (id: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
+  onCreateReminder?: (data: Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
 }
 
 const BLANK: Omit<Supplier, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> = {
@@ -53,12 +56,14 @@ export function SuppliersView({
   onSave,
   onMarkQueriedToday,
   onDelete,
+  onCreateReminder,
 }: SuppliersViewProps) {
   const [search, setSearch] = useState('');
   const [termsFilter, setTermsFilter] = useState<'all' | SaleTerms>('all');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(BLANK);
+  const [reminderDraft, setReminderDraft] = useState<InlineReminderDraft>(createEmptyInlineReminder);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -80,6 +85,7 @@ export function SuppliersView({
   const openNew = () => {
     setEditingId(null);
     setForm({ ...BLANK, lastInquiryDate: getTodayIso() });
+    setReminderDraft(createEmptyInlineReminder(getTodayIso()));
     setDrawerOpen(true);
   };
 
@@ -98,6 +104,7 @@ export function SuppliersView({
       lastInquiryDate: s.lastInquiryDate,
       notes: s.notes,
     });
+    setReminderDraft(createEmptyInlineReminder(getTodayIso()));
     setDrawerOpen(true);
   };
 
@@ -107,6 +114,20 @@ export function SuppliersView({
     setSaving(true);
     try {
       await onSave(editingId, form);
+      if (reminderDraft.enabled && onCreateReminder) {
+        await onCreateReminder({
+          title: reminderDraft.title.trim() || `استعلام از ${form.companyName}`,
+          notes: reminderDraft.notes.trim(),
+          targetType: 'supplier',
+          targetId: editingId || '',
+          targetLabel: form.companyName,
+          dueDate: reminderDraft.dueDate || getTodayIso(),
+          dueTime: reminderDraft.dueTime || '09:00',
+          priority: reminderDraft.priority,
+          status: 'pending',
+          lastNotifiedAt: '',
+        });
+      }
       setDrawerOpen(false);
     } finally {
       setSaving(false);
@@ -211,6 +232,11 @@ export function SuppliersView({
                     <td className="px-4 py-3 align-top">
                       <div className="font-medium text-[#1C1B19]">{s.companyName}</div>
                       <div className="mt-0.5 text-xs text-[#66625A]">{s.city || '—'}</div>
+                      {s.createdAt && (
+                        <div className="mt-1 text-[10px] text-[#9A958B] tabular-nums whitespace-nowrap">
+                          ثبت: {formatJalaliDateTime(s.createdAt)}
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 py-3 align-top whitespace-nowrap">
                       <div className="text-[#1C1B19] text-xs">{s.contactPerson || '—'}</div>
@@ -429,6 +455,14 @@ export function SuppliersView({
               rows={3}
             />
           </Field>
+
+          {onCreateReminder && (
+            <InlineReminderSection
+              draft={reminderDraft}
+              onChange={setReminderDraft}
+              defaultTitlePlaceholder={`یادآور استعلام از ${form.companyName || 'تأمین‌کننده'}`}
+            />
+          )}
         </form>
       </Drawer>
     </div>

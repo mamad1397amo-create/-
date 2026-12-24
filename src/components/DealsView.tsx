@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import {
   Buyer,
+  CustomReminder,
   Deal,
   Inquiry,
   LIMITS,
@@ -10,9 +11,10 @@ import {
   Supplier,
   computeDealMetrics,
 } from '../types/crm';
-import { formatCompactToman, formatJalali, formatNumberFa, formatToman, getTodayIso, toPersianDigits } from '../lib/jalali';
+import { formatCompactToman, formatJalali, formatJalaliDateTime, formatNumberFa, formatToman, getTodayIso, toPersianDigits } from '../lib/jalali';
 import { exportSingleTable } from '../lib/excel';
 import { Drawer } from './Drawer';
+import { createEmptyInlineReminder, InlineReminderDraft, InlineReminderSection } from './InlineReminderSection';
 import {
   DateField,
   EmptyState,
@@ -39,6 +41,7 @@ interface DealsViewProps {
     sourceInquiry?: Inquiry | null,
   ) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
+  onCreateReminder?: (data: Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
 }
 
 const BLANK: Omit<Deal, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> = {
@@ -71,6 +74,7 @@ export function DealsView({
   onClearDraft,
   onSave,
   onDelete,
+  onCreateReminder,
 }: DealsViewProps) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | SettlementStatus>('all');
@@ -79,6 +83,7 @@ export function DealsView({
   const [isSettledLocked, setIsSettledLocked] = useState(false);
   const [activeInquiryDraft, setActiveInquiryDraft] = useState<Inquiry | null>(null);
   const [form, setForm] = useState(BLANK);
+  const [reminderDraft, setReminderDraft] = useState<InlineReminderDraft>(createEmptyInlineReminder);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -146,6 +151,7 @@ export function DealsView({
       dealCode: `DL-1405-${String(deals.length + 1).padStart(2, '0')}`,
       checkDate: getTodayIso(),
     });
+    setReminderDraft(createEmptyInlineReminder(getTodayIso()));
     setDrawerOpen(true);
   };
 
@@ -173,6 +179,7 @@ export function DealsView({
       settlementStatus: d.settlementStatus,
       notes: d.notes,
     });
+    setReminderDraft(createEmptyInlineReminder(d.dueDate || getTodayIso()));
     setDrawerOpen(true);
   };
 
@@ -184,6 +191,20 @@ export function DealsView({
     setSaving(true);
     try {
       await onSave(editingId, form, activeInquiryDraft);
+      if (reminderDraft.enabled && onCreateReminder) {
+        await onCreateReminder({
+          title: reminderDraft.title.trim() || `یادآور چک / تسویه ${form.title}`,
+          notes: reminderDraft.notes.trim(),
+          targetType: 'deal',
+          targetId: editingId || '',
+          targetLabel: `${form.dealCode} — ${form.title}`,
+          dueDate: reminderDraft.dueDate || form.dueDate || getTodayIso(),
+          dueTime: reminderDraft.dueTime || '09:00',
+          priority: reminderDraft.priority,
+          status: 'pending',
+          lastNotifiedAt: '',
+        });
+      }
       setDrawerOpen(false);
       setActiveInquiryDraft(null);
     } finally {
@@ -293,12 +314,17 @@ export function DealsView({
                 const m = computeDealMetrics(d);
                 return (
                   <tr key={d.id} className="hover:bg-[#F7F6F3]/60 transition-colors">
-                    <td className="px-4 py-3 align-top max-w-[200px]">
+                    <td className="px-4 py-3 align-top max-w-[220px]">
                       <div className="font-mono text-xs text-[#66625A]">{d.dealCode}</div>
                       <div className="mt-0.5 font-medium text-[#1C1B19] line-clamp-2">{d.title}</div>
                       {d.volumeSqm > 0 && (
                         <div className="mt-0.5 text-[11px] text-[#66625A] tabular-nums">
                           {formatNumberFa(d.volumeSqm, 1)} مترمربع
+                        </div>
+                      )}
+                      {d.createdAt && (
+                        <div className="mt-1 text-[10px] text-[#9A958B] tabular-nums whitespace-nowrap">
+                          ثبت: {formatJalaliDateTime(d.createdAt)}
                         </div>
                       )}
                     </td>
@@ -587,6 +613,14 @@ export function DealsView({
               maxLength={LIMITS.notes}
             />
           </Field>
+
+          {onCreateReminder && (
+            <InlineReminderSection
+              draft={reminderDraft}
+              onChange={setReminderDraft}
+              defaultTitlePlaceholder={`یادآور سررسید معامله ${form.dealCode || ''}`}
+            />
+          )}
         </form>
       </Drawer>
     </div>

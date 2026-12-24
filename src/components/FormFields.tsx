@@ -1,4 +1,5 @@
 import { formatJalali, formatToman } from '../lib/jalali';
+import { JalaliDatePicker, JalaliTimeSelect } from './JalaliDatePicker';
 
 const inputBase =
   'w-full rounded-md border border-[#E5E3DD] bg-white px-3 py-2 text-sm text-[#1C1B19] placeholder:text-[#9A958B] focus:border-[#1F4E46] focus:outline-none focus:ring-2 focus:ring-[#1F4E46]/15 transition-colors';
@@ -166,21 +167,66 @@ export function DateField({
   label,
   value,
   onChange,
+  allowClear = true,
 }: {
   label: string;
   value: string;
   onChange: (val: string) => void;
+  allowClear?: boolean;
 }) {
   return (
-    <Field label={label} hint={value ? `شمسی: ${formatJalali(value, true)}` : 'انتخاب نشده'}>
-      <input
-        type="date"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        dir="ltr"
-        className={`${inputBase} font-mono tabular-nums text-left`}
-      />
-    </Field>
+    <div className="block">
+      <div className="flex items-center justify-between gap-2 mb-1.5">
+        <span className="text-xs font-medium text-[#1C1B19]">{label}</span>
+        <span className="text-[11px] text-[#66625A] tabular-nums">
+          {value ? formatJalali(value, true) : 'انتخاب نشده'}
+        </span>
+      </div>
+      <JalaliDatePicker value={value} onChange={onChange} allowClear={allowClear} />
+    </div>
+  );
+}
+
+export function JalaliDateTimeField({
+  dateLabel = 'تاریخ شمسی',
+  timeLabel = 'ساعت (۲۴ ساعته)',
+  dateValue,
+  timeValue,
+  onDateChange,
+  onTimeChange,
+}: {
+  dateLabel?: string;
+  timeLabel?: string;
+  dateValue: string;
+  timeValue: string;
+  onDateChange: (isoDate: string) => void;
+  onTimeChange: (hhmm: string) => void;
+}) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="sm:col-span-2">
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <span className="text-xs font-medium text-[#1C1B19]">{dateLabel}</span>
+          <span className="text-[11px] text-[#66625A] tabular-nums">
+            {dateValue ? formatJalali(dateValue, true) : 'انتخاب نشده'}
+          </span>
+        </div>
+        <JalaliDatePicker
+          value={dateValue}
+          onChange={onDateChange}
+          allowClear={false}
+          includeTime
+          timeValue={timeValue}
+          onTimeChange={onTimeChange}
+        />
+      </div>
+      <div>
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <span className="text-xs font-medium text-[#1C1B19]">{timeLabel}</span>
+        </div>
+        <JalaliTimeSelect value={timeValue} onChange={onTimeChange} />
+      </div>
+    </div>
   );
 }
 

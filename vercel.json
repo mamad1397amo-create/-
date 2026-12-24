@@ -1,0 +1,19 @@
+{
+  "rewrites": [
+    { "source": "/((?!assets/|manifest\\.json|sw\\.js|workbox-.*|privacy-policy\\.html|\\.well-known/|.*\\.(?:png|svg|ico|jpg|js|css|json|html)).*)", "destination": "/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/manifest.json",
+      "headers": [
+        { "key": "Content-Type", "value": "application/manifest+json; charset=utf-8" }
+      ]
+    },
+    {
+      "source": "/.well-known/assetlinks.json",
+      "headers": [
+        { "key": "Content-Type", "value": "application/json; charset=utf-8" }
+      ]
+    }
+  ]
+}

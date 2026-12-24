@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
-import { Check, FileSpreadsheet, Layers, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { Camera, Check, FileSpreadsheet, ImagePlus, Layers, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import {
+  CustomReminder,
   FINISH_LABELS,
   INVENTORY_STATUS_LABELS,
   InventoryItem,
@@ -15,9 +16,11 @@ import {
   StoneFinish,
   Supplier,
 } from '../types/crm';
-import { daysDiffFromToday, formatJalali, formatNumberFa, formatToman, getTodayIso, toPersianDigits } from '../lib/jalali';
+import { daysDiffFromToday, formatJalali, formatJalaliDateTime, formatNumberFa, formatToman, getTodayIso, toPersianDigits } from '../lib/jalali';
 import { exportSingleTable } from '../lib/excel';
+import { compressProductImage } from '../lib/imageUtils';
 import { Drawer } from './Drawer';
+import { createEmptyInlineReminder, InlineReminderDraft, InlineReminderSection } from './InlineReminderSection';
 import {
   DateField,
   EmptyState,
@@ -44,6 +47,8 @@ interface InventoryViewProps {
   onSave: (id: string | null, data: Omit<InventoryItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
   onConfirmToday: (id: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
+  onCreateReminder?: (data: Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
+  onToast?: (kind: 'success' | 'error', text: string) => void;
 }
 
 const BLANK: Omit<InventoryItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> = {
@@ -65,25 +70,43 @@ const BLANK: Omit<InventoryItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> =
   unitPrice: 0,
   stockConfirmedDate: getTodayIso(),
   status: 'available',
+  imageDataUrl: '',
 };
 
-function StoneSwatch({ category, name }: { category: StoneCategory; name: string }) {
+function StoneSwatch({
+  category,
+  name,
+  imageDataUrl,
+  onZoom,
+}: {
+  category: StoneCategory;
+  name: string;
+  imageDataUrl?: string;
+  onZoom?: (src: string, title: string) => void;
+}) {
   const [failed, setFailed] = useState(false);
-  const src = SWATCH_MAP[category];
+  const src = imageDataUrl || SWATCH_MAP[category];
   if (src && !failed) {
     return (
-      <img
-        src={src}
-        alt={name}
-        referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
-        className="h-10 w-10 rounded object-cover border border-[#E5E3DD] shrink-0"
-      />
+      <button
+        type="button"
+        onClick={() => onZoom?.(src, name)}
+        title="مشاهده بزرگ تصویر"
+        className="shrink-0 cursor-pointer group"
+      >
+        <img
+          src={src}
+          alt={name}
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className="h-11 w-11 rounded object-cover border border-[#E5E3DD] group-hover:border-[#1F4E46] transition-colors"
+        />
+      </button>
     );
   }
   const tone = category === 'granite' ? 'bg-[#3C3B38] text-white' : category === 'onyx' ? 'bg-[#DCD6C8] text-[#1C1B19]' : 'bg-[#ECE9E2] text-[#66625A]';
   return (
-    <div className={`h-10 w-10 rounded border border-[#E5E3DD] shrink-0 flex items-center justify-center ${tone}`}>
+    <div className={`h-11 w-11 rounded border border-[#E5E3DD] shrink-0 flex items-center justify-center ${tone}`}>
       <Layers className="h-4 w-4 opacity-75" />
     </div>
   );
@@ -96,6 +119,8 @@ export function InventoryView({
   onSave,
   onConfirmToday,
   onDelete,
+  onCreateReminder,
+  onToast,
 }: InventoryViewProps) {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | StoneCategory>('all');
@@ -103,8 +128,13 @@ export function InventoryView({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(BLANK);
+  const [reminderDraft, setReminderDraft] = useState<InlineReminderDraft>(createEmptyInlineReminder);
+  const [compressingImage, setCompressingImage] = useState(false);
+  const [zoomed, setZoomed] = useState<{ src: string; title: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -124,7 +154,8 @@ export function InventoryView({
 
   const openNew = () => {
     setEditingId(null);
-    setForm({ ...BLANK, stockConfirmedDate: getTodayIso() });
+    setForm({ ...BLANK, stockConfirmedDate: getTodayIso(), imageDataUrl: '' });
+    setReminderDraft(createEmptyInlineReminder(getTodayIso()));
     setDrawerOpen(true);
   };
 
@@ -149,8 +180,28 @@ export function InventoryView({
       unitPrice: item.unitPrice,
       stockConfirmedDate: item.stockConfirmedDate,
       status: item.status,
+      imageDataUrl: item.imageDataUrl || '',
     });
+    setReminderDraft(createEmptyInlineReminder(item.stockConfirmedDate || getTodayIso()));
     setDrawerOpen(true);
+  };
+
+  const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCompressingImage(true);
+    try {
+      const dataUrl = await compressProductImage(file);
+      setForm((prev) => ({ ...prev, imageDataUrl: dataUrl }));
+      onToast?.('success', 'عکس محصول فشرده و آماده ذخیره شد.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'پردازش عکس انجام نشد.';
+      onToast?.('error', msg);
+    } finally {
+      setCompressingImage(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (cameraInputRef.current) cameraInputRef.current.value = '';
+    }
   };
 
   const handleSupplierPick = (supplierId: string) => {
@@ -168,6 +219,20 @@ export function InventoryView({
     setSaving(true);
     try {
       await onSave(editingId, form);
+      if (reminderDraft.enabled && onCreateReminder) {
+        await onCreateReminder({
+          title: reminderDraft.title.trim() || `تأیید و پیگیری موجودی ${form.stoneName}`,
+          notes: reminderDraft.notes.trim(),
+          targetType: 'inventory',
+          targetId: editingId || '',
+          targetLabel: form.stoneName,
+          dueDate: reminderDraft.dueDate || getTodayIso(),
+          dueTime: reminderDraft.dueTime || '09:00',
+          priority: reminderDraft.priority,
+          status: 'pending',
+          lastNotifiedAt: '',
+        });
+      }
       setDrawerOpen(false);
     } finally {
       setSaving(false);
@@ -277,12 +342,22 @@ export function InventoryView({
                   <tr key={item.id} className="hover:bg-[#F7F6F3]/60 transition-colors">
                     <td className="px-4 py-3 align-top">
                       <div className="flex items-start gap-3">
-                        <StoneSwatch category={item.stoneCategory} name={item.stoneName} />
+                        <StoneSwatch
+                          category={item.stoneCategory}
+                          name={item.stoneName}
+                          imageDataUrl={item.imageDataUrl}
+                          onZoom={(src, title) => setZoomed({ src, title })}
+                        />
                         <div className="min-w-0">
                           <div className="font-medium text-[#1C1B19]">{item.stoneName}</div>
                           <div className="mt-0.5 text-xs text-[#66625A]">
                             {item.quarryOrigin || '—'} · {item.supplierName || '—'}
                           </div>
+                          {item.createdAt && (
+                            <div className="mt-1 text-[10px] text-[#9A958B] tabular-nums whitespace-nowrap">
+                              ثبت: {formatJalaliDateTime(item.createdAt)}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </td>
@@ -409,6 +484,59 @@ export function InventoryView({
         }
       >
         <form id="inventory-form" onSubmit={handleSubmit} className="space-y-4">
+          {/* Product photo upload / camera / default icon preview */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4 border border-[#E5E3DD] bg-[#F7F6F3] p-3.5 rounded-md">
+            <div className="h-20 w-20 rounded border border-[#E5E3DD] bg-white overflow-hidden shrink-0 flex items-center justify-center">
+              {form.imageDataUrl ? (
+                <img src={form.imageDataUrl} alt="تصویر محصول" className="h-full w-full object-cover" />
+              ) : SWATCH_MAP[form.stoneCategory] ? (
+                <img src={SWATCH_MAP[form.stoneCategory]} alt="نمایه پیش‌فرض سنگ" className="h-full w-full object-cover opacity-80" />
+              ) : (
+                <Layers className="h-7 w-7 text-[#9A958B]" />
+              )}
+            </div>
+            <div className="flex-1 min-w-0 space-y-2">
+              <div className="text-xs font-semibold text-[#1C1B19]">تصویر محصول (اختیاری)</div>
+              <p className="text-[11px] text-[#66625A] leading-relaxed">
+                عکس واقعی پالت یا اسلب را انتخاب کنید تا فشرده شده و کنار مشخصات محصول ذخیره شود؛ در صورت انتخاب نکردن، نمایه پیش‌فرض دسته سنگ نمایش داده می‌شود.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 rounded border border-[#1F4E46] bg-white px-3 py-1.5 text-xs font-medium text-[#1F4E46] hover:bg-[#1F4E46] hover:text-white cursor-pointer">
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  {compressingImage ? 'در حال فشرده‌سازی...' : 'انتخاب از گالری / فایل'}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImagePick}
+                    className="hidden"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1.5 rounded border border-[#E5E3DD] bg-white px-3 py-1.5 text-xs text-[#1C1B19] hover:bg-[#ECE9E2] cursor-pointer">
+                  <Camera className="h-3.5 w-3.5 text-[#1F4E46]" />
+                  دوربین
+                  <input
+                    ref={cameraInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={handleImagePick}
+                    className="hidden"
+                  />
+                </label>
+                {form.imageDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, imageDataUrl: '' })}
+                    className="rounded border border-[#E5E3DD] bg-white px-2.5 py-1.5 text-xs text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
+                  >
+                    حذف عکس
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="نام سنگ" required>
               <TextInput
@@ -571,8 +699,43 @@ export function InventoryView({
               maxLength={LIMITS.appearanceNotes}
             />
           </Field>
+
+          {onCreateReminder && (
+            <InlineReminderSection
+              draft={reminderDraft}
+              onChange={setReminderDraft}
+              defaultTitlePlaceholder={`یادآور تأیید موجودی ${form.stoneName || 'سنگ'}`}
+            />
+          )}
         </form>
       </Drawer>
+
+      {zoomed && (
+        <div
+          className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-[#1C1B19]/80 backdrop-blur-sm"
+          onClick={() => setZoomed(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl bg-white border border-[#E5E3DD] overflow-hidden shadow-2xl animate-fade-in"
+          >
+            <div className="px-4 py-3 border-b border-[#E5E3DD] flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-[#1C1B19] truncate">{zoomed.title}</span>
+              <button
+                type="button"
+                onClick={() => setZoomed(null)}
+                aria-label="بستن تصویر"
+                className="p-1 text-[#66625A] hover:text-[#1C1B19] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="bg-[#121210] flex items-center justify-center max-h-[70vh]">
+              <img src={zoomed.src} alt={zoomed.title} className="max-h-[70vh] w-auto object-contain" />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

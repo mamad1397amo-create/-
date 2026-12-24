@@ -12,7 +12,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, generateSafeId, handleFirestoreError, OperationType } from './firebase';
-import { clampNum, clampStr, sanitizeDateInput } from './jalali';
+import { clampNum, clampStr, getTodayIso, sanitizeDateInput, sanitizeTimeInput } from './jalali';
 import {
   buildSampleDeals,
   buildSampleInquiries,
@@ -22,6 +22,7 @@ import {
 } from './seedData';
 import {
   Buyer,
+  CustomReminder,
   Deal,
   Inquiry,
   InventoryItem,
@@ -30,8 +31,16 @@ import {
   SupplierQuote,
 } from '../types/crm';
 
+export type FirestoreCollectionName =
+  | 'suppliers'
+  | 'buyers'
+  | 'inventory'
+  | 'inquiries'
+  | 'deals'
+  | 'reminders';
+
 export function subscribeCollection<T>(
-  collectionName: 'suppliers' | 'buyers' | 'inventory' | 'inquiries' | 'deals',
+  collectionName: FirestoreCollectionName,
   uid: string,
   onData: (items: T[]) => void,
   onError?: (err: Error) => void,
@@ -109,6 +118,14 @@ export function sanitizeBuyerPayload(
   };
 }
 
+function sanitizeImageDataUrl(raw?: string): string {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  if (s.length > LIMITS.imageDataUrl) return '';
+  if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(s)) return '';
+  return s;
+}
+
 export function sanitizeInventoryPayload(
   input: Omit<InventoryItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
   uid: string,
@@ -133,6 +150,7 @@ export function sanitizeInventoryPayload(
     unitPrice: clampNum(input.unitPrice, 0, LIMITS.maxMoney),
     stockConfirmedDate: sanitizeDateInput(input.stockConfirmedDate),
     status: input.status,
+    imageDataUrl: sanitizeImageDataUrl(input.imageDataUrl),
   };
 }
 
@@ -194,9 +212,28 @@ export function sanitizeDealPayload(
   };
 }
 
+export function sanitizeReminderPayload(
+  input: Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+  uid: string,
+) {
+  return {
+    ownerId: uid,
+    title: clampStr(input.title, LIMITS.reminderTitle) || 'یادآور پیگیری',
+    notes: clampStr(input.notes, LIMITS.reminderNotes),
+    targetType: input.targetType || 'custom',
+    targetId: clampStr(input.targetId, 128).replace(/[^a-zA-Z0-9_-]/g, ''),
+    targetLabel: clampStr(input.targetLabel, LIMITS.targetLabel),
+    dueDate: sanitizeDateInput(input.dueDate) || getTodayIso(),
+    dueTime: sanitizeTimeInput(input.dueTime, '09:00'),
+    priority: input.priority || 'normal',
+    status: input.status || 'pending',
+    lastNotifiedAt: clampStr(input.lastNotifiedAt, 40),
+  };
+}
+
 // --- CRUD ---
 export async function createRecord<T extends Record<string, unknown>>(
-  collectionName: 'suppliers' | 'buyers' | 'inventory' | 'inquiries' | 'deals',
+  collectionName: FirestoreCollectionName,
   prefix: string,
   payload: T,
 ): Promise<string> {
@@ -215,7 +252,7 @@ export async function createRecord<T extends Record<string, unknown>>(
 }
 
 export async function updateRecord(
-  collectionName: 'suppliers' | 'buyers' | 'inventory' | 'inquiries' | 'deals',
+  collectionName: FirestoreCollectionName,
   id: string,
   payload: Record<string, unknown>,
 ): Promise<void> {
@@ -231,7 +268,7 @@ export async function updateRecord(
 }
 
 export async function deleteRecord(
-  collectionName: 'suppliers' | 'buyers' | 'inventory' | 'inquiries' | 'deals',
+  collectionName: FirestoreCollectionName,
   id: string,
 ): Promise<void> {
   const path = `${collectionName}/${id}`;
@@ -303,7 +340,7 @@ export async function seedSampleStoneData(uid: string): Promise<void> {
 
 export async function batchDeleteRecords(
   targets: Array<{
-    collectionName: 'suppliers' | 'buyers' | 'inventory' | 'inquiries' | 'deals';
+    collectionName: FirestoreCollectionName;
     id: string;
   }>,
 ): Promise<void> {

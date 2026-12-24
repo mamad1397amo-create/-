@@ -8,7 +8,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowLeft, Database, FileSpreadsheet } from 'lucide-react';
+import { ArrowLeft, Clock, Database, FileSpreadsheet } from 'lucide-react';
 import {
   Buyer,
   Deal,
@@ -21,7 +21,15 @@ import {
   Supplier,
   computeDealMetrics,
 } from '../types/crm';
-import { formatCompactToman, formatJalali, formatNumberFa, formatToman, toPersianDigits } from '../lib/jalali';
+import {
+  formatCompactToman,
+  formatJalali,
+  formatJalaliDateTime,
+  formatNumberFa,
+  formatToman,
+  parseAnyTimestamp,
+  toPersianDigits,
+} from '../lib/jalali';
 import { StatusText } from './FormFields';
 
 interface DashboardViewProps {
@@ -102,6 +110,84 @@ export function DashboardView({
   }, [deals]);
 
   const urgentAlerts = alerts.slice(0, 5);
+
+  const recentActivity = useMemo(() => {
+    const items: Array<{
+      id: string;
+      tableLabel: string;
+      section: NavSection;
+      title: string;
+      subtitle: string;
+      timestamp: unknown;
+      sortMs: number;
+    }> = [];
+
+    for (const s of suppliers) {
+      const ts = s.updatedAt || s.createdAt;
+      items.push({
+        id: `sup_${s.id}`,
+        tableLabel: 'تأمین‌کننده',
+        section: 'suppliers',
+        title: s.companyName,
+        subtitle: s.city || s.contactPerson || '—',
+        timestamp: ts,
+        sortMs: parseAnyTimestamp(ts)?.getTime() ?? 0,
+      });
+    }
+    for (const b of buyers) {
+      const ts = b.updatedAt || b.createdAt;
+      items.push({
+        id: `buy_${b.id}`,
+        tableLabel: 'خریدار',
+        section: 'buyers',
+        title: b.companyName,
+        subtitle: b.neededProducts || b.deliveryLocation || '—',
+        timestamp: ts,
+        sortMs: parseAnyTimestamp(ts)?.getTime() ?? 0,
+      });
+    }
+    for (const inv of inventory) {
+      const ts = inv.updatedAt || inv.createdAt;
+      items.push({
+        id: `inv_${inv.id}`,
+        tableLabel: 'موجودی سنگ',
+        section: 'inventory',
+        title: inv.stoneName,
+        subtitle: `${inv.quarryOrigin || '—'} · ${inv.bundleCode || 'بدون کد بسته'}`,
+        timestamp: ts,
+        sortMs: parseAnyTimestamp(ts)?.getTime() ?? 0,
+      });
+    }
+    for (const q of inquiries) {
+      const ts = q.updatedAt || q.createdAt;
+      items.push({
+        id: `inq_${q.id}`,
+        tableLabel: 'استعلام',
+        section: 'inquiries',
+        title: `${q.inquiryCode} — ${q.buyerName || 'خریدار'}`,
+        subtitle: q.requestedProduct,
+        timestamp: ts,
+        sortMs: parseAnyTimestamp(ts)?.getTime() ?? 0,
+      });
+    }
+    for (const d of deals) {
+      const ts = d.updatedAt || d.createdAt;
+      items.push({
+        id: `dl_${d.id}`,
+        tableLabel: 'معامله مالی',
+        section: 'deals',
+        title: `${d.dealCode} — ${d.title}`,
+        subtitle: d.buyerName || d.supplierName || '—',
+        timestamp: ts,
+        sortMs: parseAnyTimestamp(ts)?.getTime() ?? 0,
+      });
+    }
+
+    return items
+      .filter((x) => x.sortMs > 0)
+      .sort((a, b) => b.sortMs - a.sortMs)
+      .slice(0, 6);
+  }, [suppliers, buyers, inventory, inquiries, deals]);
 
   if (isEmpty) {
     return (
@@ -414,6 +500,41 @@ export function DashboardView({
           </div>
         </section>
       </div>
+
+      {/* Recent Timestamped Activity Log */}
+      {recentActivity.length > 0 && (
+        <section className="bg-white border border-[#E5E3DD]">
+          <div className="flex items-center justify-between px-5 py-4 border-b border-[#E5E3DD]">
+            <div className="flex items-center gap-2">
+              <Clock className="h-4 w-4 text-[#1F4E46]" />
+              <h3 className="text-sm font-semibold text-[#1C1B19]">آخرین اسناد و تغییرات ثبت‌شده</h3>
+            </div>
+            <span className="text-xs text-[#66625A]">به‌ترتیب زمان ثبت و ویرایش</span>
+          </div>
+          <div className="divide-y divide-[#E5E3DD]">
+            {recentActivity.map((act) => (
+              <button
+                key={act.id}
+                type="button"
+                onClick={() => onNavigate(act.section)}
+                className="w-full px-5 py-3 text-right hover:bg-[#F7F6F3] transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-medium text-[#1F4E46] shrink-0">{act.tableLabel}</span>
+                    <span className="text-[#9A958B]">·</span>
+                    <span className="text-sm font-medium text-[#1C1B19] truncate">{act.title}</span>
+                  </div>
+                  <div className="mt-0.5 text-xs text-[#66625A] truncate">{act.subtitle}</div>
+                </div>
+                <span className="text-[11px] text-[#66625A] tabular-nums whitespace-nowrap shrink-0">
+                  {formatJalaliDateTime(act.timestamp)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
