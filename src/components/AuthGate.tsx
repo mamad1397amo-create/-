@@ -1,11 +1,15 @@
 import { useState } from 'react';
 import { signInWithPopup } from 'firebase/auth';
-import { ArrowLeft, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, HardDrive, ShieldCheck } from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase';
 
 const LOGIN_IMAGE = '/src/assets/images/stone_login_showcase_1798129005448.jpg';
 
-export function AuthGate() {
+interface AuthGateProps {
+  onEnterLocalMode: () => void;
+}
+
+export function AuthGate({ onEnterLocalMode }: AuthGateProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -68,18 +72,30 @@ export function AuthGate() {
                 {error}
               </p>
             )}
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              disabled={loading}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-3 rounded-md bg-[#1F4E46] px-6 py-3 text-sm font-medium text-white hover:bg-[#173D36] disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <span>{loading ? 'در حال اتصال به حساب گوگل...' : 'ورود با حساب گوگل'}</span>
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-            <div className="mt-4 flex items-center gap-2 text-xs text-[#66625A]">
-              <ShieldCheck className="h-4 w-4 text-[#1F4E46] shrink-0" />
-              <span>تمام اطلاعات تماس، قیمت خرید و چک‌ها فقط در حساب شخصی شما ذخیره می‌شوند.</span>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+              <button
+                type="button"
+                onClick={onEnterLocalMode}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 rounded-md bg-[#1F4E46] px-6 py-3 text-sm font-medium text-white hover:bg-[#173D36] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <HardDrive className="h-4 w-4" />
+                <span>ورود محلی و آفلاین (بدون نیاز به فیلترشکن)</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={loading}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 rounded-md border border-[#E5E3DD] bg-white px-5 py-3 text-sm font-medium text-[#1C1B19] hover:bg-[#F7F6F3] disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span>{loading ? 'در حال اتصال...' : 'ورود با حساب گوگل (ابری)'}</span>
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-4 flex items-start gap-2 text-xs text-[#66625A] leading-relaxed">
+              <ShieldCheck className="h-4 w-4 text-[#1F4E46] shrink-0 mt-0.5" />
+              <span>
+                در <strong>حالت محلی و آفلاین</strong> همه اطلاعات مستقیم روی همین گوشی یا رایانه ذخیره می‌شود و بدون حساب گوگل یا اینترنت قابل استفاده است (با خروجی اکسل و پشتیبان JSON). در حالت ابری، داده‌ها با حساب گوگل بین دستگاه‌ها همگام می‌شوند.
+              </span>
             </div>
           </div>
         </div>
