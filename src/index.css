@@ -166,6 +166,19 @@ html[data-theme='dark'] .text-\[\#1F4E46\] {
   color: #5db8a6 !important;
 }
 
+html[data-theme='dark'] .border-\[\#1F4E46\],
+html[data-theme='dark'] .border-\[\#1F4E46\]\/30 {
+  border-color: #5db8a6 !important;
+}
+
+html[data-theme='dark'] .bg-\[\#1F4E46\]\/5 {
+  background-color: rgba(93, 184, 166, 0.12) !important;
+}
+
+html[data-theme='dark'] .hover\:bg-\[\#1F4E46\]\/10:hover {
+  background-color: rgba(93, 184, 166, 0.2) !important;
+}
+
 html[data-theme='dark'] .text-\[\#B45309\],
 html[data-theme='dark'] .text-\[\#92400E\] {
   color: #f5b951 !important;

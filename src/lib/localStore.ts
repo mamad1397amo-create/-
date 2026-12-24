@@ -94,24 +94,33 @@ export function clearLocalDb(): void {
   }
 }
 
-export function saveLocalDb(db: LocalDb): void {
+let quotaErrorHandler: (() => void) | null = null;
+
+export function setLocalStorageQuotaHandler(handler: (() => void) | null): void {
+  quotaErrorHandler = handler;
+}
+
+export function saveLocalDb(db: LocalDb): boolean {
   try {
     localStorage.setItem(LOCAL_DB_KEY, JSON.stringify(db));
+    return true;
   } catch {
-    // Ignore storage quota errors
+    quotaErrorHandler?.();
+    return false;
   }
 }
 
-export function createLocalItem<K extends LocalCollectionName>(
+export function createLocalItemWithId<K extends LocalCollectionName>(
   db: LocalDb,
   col: K,
   prefix: string,
   payload: Record<string, unknown>,
-): LocalDb {
+): { db: LocalDb; id: string } {
   const now = new Date().toISOString();
+  const id = generateLocalId(prefix);
   const record = {
     ...payload,
-    id: generateLocalId(prefix),
+    id,
     ownerId: 'local_device',
     createdAt: now,
     updatedAt: now,
@@ -121,7 +130,16 @@ export function createLocalItem<K extends LocalCollectionName>(
     [col]: [record, ...db[col]],
   };
   saveLocalDb(next);
-  return next;
+  return { db: next, id };
+}
+
+export function createLocalItem<K extends LocalCollectionName>(
+  db: LocalDb,
+  col: K,
+  prefix: string,
+  payload: Record<string, unknown>,
+): LocalDb {
+  return createLocalItemWithId(db, col, prefix, payload).db;
 }
 
 export function updateLocalItem<K extends LocalCollectionName>(

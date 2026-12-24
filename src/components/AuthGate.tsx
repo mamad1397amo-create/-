@@ -6,13 +6,16 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
 } from 'firebase/auth';
-import { ArrowLeft, HardDrive, Mail, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, HardDrive, Mail, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase';
+import { AppTheme } from '../lib/theme';
 
 const LOGIN_IMAGE = '/src/assets/images/stone_login_showcase_1798129005448.jpg';
 
 interface AuthGateProps {
   onEnterLocalMode: () => void;
+  theme?: AppTheme;
+  onChangeTheme?: (theme: AppTheme) => void;
 }
 
 type AuthTab = 'login' | 'signup';
@@ -54,7 +57,7 @@ function mapFirebaseAuthError(err: unknown): string {
   return 'ورود به حساب ابری انجام نشد. لطفاً دوباره امتحان کنید یا از حالت محلی و آفلاین استفاده کنید.';
 }
 
-export function AuthGate({ onEnterLocalMode }: AuthGateProps) {
+export function AuthGate({ onEnterLocalMode, theme = 'light', onChangeTheme }: AuthGateProps) {
   const [authTab, setAuthTab] = useState<AuthTab>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -143,9 +146,22 @@ export function AuthGate({ onEnterLocalMode }: AuthGateProps) {
         {/* Content column */}
         <div className="lg:col-span-7 p-6 md:p-10 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between border-b border-[#E5E3DD] pb-4">
-              <span className="text-xl font-bold tracking-tight text-[#1C1B19]">سنگ‌نگار</span>
-              <span className="text-xs text-[#66625A]">مدیریت تجارت سنگ</span>
+            <div className="flex items-center justify-between border-b border-[#E5E3DD] pb-4 gap-2">
+              <div className="flex items-center gap-3">
+                <span className="text-xl font-bold tracking-tight text-[#1C1B19]">سنگ‌نگار</span>
+                <span className="text-xs text-[#66625A]">مدیریت تجارت سنگ</span>
+              </div>
+              {onChangeTheme && (
+                <button
+                  type="button"
+                  onClick={() => onChangeTheme(theme === 'dark' ? 'light' : 'dark')}
+                  aria-label={theme === 'dark' ? 'تغییر به تم روشن' : 'تغییر به تم تاریک'}
+                  title={theme === 'dark' ? 'تم روشن' : 'تم تاریک'}
+                  className="inline-flex items-center justify-center rounded-md border border-[#E5E3DD] bg-white p-2 text-[#66625A] hover:text-[#1C1B19] hover:bg-[#F7F6F3] transition-colors cursor-pointer shrink-0"
+                >
+                  {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                </button>
+              )}
             </div>
 
             <h1 className="mt-6 text-2xl md:text-3xl font-semibold text-[#1C1B19] leading-[1.35] [text-wrap:balance]">

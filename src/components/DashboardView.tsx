@@ -11,6 +11,7 @@ import {
 import { ArrowLeft, Clock, Database, FileSpreadsheet } from 'lucide-react';
 import {
   Buyer,
+  CustomReminder,
   Deal,
   INQUIRY_STATUS_LABELS,
   Inquiry,
@@ -22,10 +23,12 @@ import {
   computeDealMetrics,
 } from '../types/crm';
 import {
+  combineIsoDateAndTime,
   formatCompactToman,
   formatJalali,
   formatJalaliDateTime,
   formatNumberFa,
+  formatTimeFa,
   formatToman,
   parseAnyTimestamp,
   toPersianDigits,
@@ -39,6 +42,7 @@ interface DashboardViewProps {
   inquiries: Inquiry[];
   deals: Deal[];
   alerts: SmartAlert[];
+  reminders?: CustomReminder[];
   seeding: boolean;
   onEnterDemoMode: () => void;
   onNavigate: (section: NavSection) => void;
@@ -52,6 +56,7 @@ export function DashboardView({
   inquiries,
   deals,
   alerts,
+  reminders = [],
   seeding,
   onEnterDemoMode,
   onNavigate,
@@ -62,7 +67,8 @@ export function DashboardView({
     buyers.length === 0 &&
     inventory.length === 0 &&
     inquiries.length === 0 &&
-    deals.length === 0;
+    deals.length === 0 &&
+    reminders.length === 0;
 
   const stats = useMemo(() => {
     const availableArea = inventory
@@ -109,7 +115,15 @@ export function DashboardView({
     });
   }, [deals]);
 
-  const urgentAlerts = alerts.slice(0, 5);
+  const activeReminders = useMemo(
+    () =>
+      [...reminders]
+        .filter((r) => r.status !== 'done')
+        .sort((a, b) => `${a.dueDate}T${a.dueTime}`.localeCompare(`${b.dueDate}T${b.dueTime}`)),
+    [reminders],
+  );
+  const totalAlertsCount = alerts.length + activeReminders.length;
+  const urgentAlerts = alerts.slice(0, Math.max(2, 5 - Math.min(2, activeReminders.length)));
 
   const recentActivity = useMemo(() => {
     const items: Array<{
@@ -286,7 +300,7 @@ export function DashboardView({
             {toPersianDigits(stats.openInquiries)} <span className="text-sm font-normal text-[#66625A]">استعلام فعال</span>
           </div>
           <div className="mt-2 text-xs text-[#B45309] tabular-nums">
-            {toPersianDigits(alerts.length)} پیگیری و یادآوری نیازمند بررسی
+            {toPersianDigits(totalAlertsCount)} پیگیری و هشدار فعال
           </div>
         </div>
       </div>
@@ -376,34 +390,61 @@ export function DashboardView({
               onClick={() => onNavigate('alerts')}
               className="text-xs font-medium text-[#1F4E46] hover:underline whitespace-nowrap cursor-pointer"
             >
-              مشاهده همه ({toPersianDigits(alerts.length)})
+              مشاهده همه ({toPersianDigits(totalAlertsCount)})
             </button>
           </div>
 
           <div className="divide-y divide-[#E5E3DD] flex-1">
-            {urgentAlerts.length === 0 ? (
+            {urgentAlerts.length === 0 && activeReminders.length === 0 ? (
               <div className="py-10 text-center text-sm text-[#66625A]">
-                تمام قیمت‌ها، موجودی‌ها و سررسیدها به‌روز هستند.
+                تمام قیمت‌ها، موجودی‌ها، یادآورها و سررسیدها به‌روز هستند.
               </div>
             ) : (
-              urgentAlerts.map((alert) => (
-                <button
-                  key={alert.id}
-                  type="button"
-                  onClick={() => onNavigate(alert.targetSection)}
-                  className="w-full py-3.5 text-right hover:bg-[#F7F6F3] transition-colors flex items-start justify-between gap-3 cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-[#1C1B19] truncate">{alert.title}</div>
-                    <div className="mt-1 text-xs text-[#66625A] truncate">{alert.subtitle}</div>
-                  </div>
-                  <div className="shrink-0 text-left">
-                    <StatusText tone={alert.severity === 'overdue' ? 'danger' : alert.severity === 'warning' ? 'warning' : 'neutral'}>
-                      {alert.daysLabel}
-                    </StatusText>
-                  </div>
-                </button>
-              ))
+              <>
+                {activeReminders.slice(0, 2).map((rem) => {
+                  const dueAt = combineIsoDateAndTime(rem.dueDate, rem.dueTime);
+                  const isDue = dueAt !== null && dueAt.getTime() <= Date.now();
+                  return (
+                    <button
+                      key={`rem-${rem.id}`}
+                      type="button"
+                      onClick={() => onNavigate('alerts')}
+                      className="w-full py-3.5 text-right hover:bg-[#F7F6F3] transition-colors flex items-start justify-between gap-3 cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-[#1C1B19] truncate">{rem.title}</div>
+                        <div className="mt-1 text-xs text-[#66625A] truncate tabular-nums">
+                          {formatJalali(rem.dueDate)} · ساعت {formatTimeFa(rem.dueTime)}
+                          {rem.targetLabel ? ` · ${rem.targetLabel}` : ''}
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-left">
+                        <StatusText tone={isDue ? 'danger' : rem.priority === 'high' ? 'warning' : 'accent'}>
+                          {isDue ? 'سررسید رسیده' : 'یادآور'}
+                        </StatusText>
+                      </div>
+                    </button>
+                  );
+                })}
+                {urgentAlerts.map((alert) => (
+                  <button
+                    key={alert.id}
+                    type="button"
+                    onClick={() => onNavigate(alert.targetSection)}
+                    className="w-full py-3.5 text-right hover:bg-[#F7F6F3] transition-colors flex items-start justify-between gap-3 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-[#1C1B19] truncate">{alert.title}</div>
+                      <div className="mt-1 text-xs text-[#66625A] truncate">{alert.subtitle}</div>
+                    </div>
+                    <div className="shrink-0 text-left">
+                      <StatusText tone={alert.severity === 'overdue' ? 'danger' : alert.severity === 'warning' ? 'warning' : 'neutral'}>
+                        {alert.daysLabel}
+                      </StatusText>
+                    </div>
+                  </button>
+                ))}
+              </>
             )}
           </div>
         </section>

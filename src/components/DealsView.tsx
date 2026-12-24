@@ -39,7 +39,7 @@ interface DealsViewProps {
     id: string | null,
     data: Omit<Deal, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
     sourceInquiry?: Inquiry | null,
-  ) => Promise<void>;
+  ) => Promise<string | null | void>;
   onDelete: (id: string) => Promise<void>;
   onCreateReminder?: (data: Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
 }
@@ -190,13 +190,13 @@ export function DealsView({
     if (!form.title.trim()) return;
     setSaving(true);
     try {
-      await onSave(editingId, form, activeInquiryDraft);
+      const savedId = await onSave(editingId, form, activeInquiryDraft);
       if (reminderDraft.enabled && onCreateReminder) {
         await onCreateReminder({
           title: reminderDraft.title.trim() || `یادآور چک / تسویه ${form.title}`,
           notes: reminderDraft.notes.trim(),
           targetType: 'deal',
-          targetId: editingId || '',
+          targetId: editingId || savedId || '',
           targetLabel: `${form.dealCode} — ${form.title}`,
           dueDate: reminderDraft.dueDate || form.dueDate || getTodayIso(),
           dueTime: reminderDraft.dueTime || '09:00',

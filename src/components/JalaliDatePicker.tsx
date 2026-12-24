@@ -63,10 +63,10 @@ export function JalaliDatePicker({
   }, [open]);
 
   const years = useMemo(() => {
-    const start = todayParts.jy - 10;
-    const end = todayParts.jy + 12;
+    const start = Math.min(todayParts.jy - 10, viewYear - 2);
+    const end = Math.max(todayParts.jy + 12, viewYear + 2);
     return Array.from({ length: end - start + 1 }, (_, i) => start + i);
-  }, [todayParts.jy]);
+  }, [todayParts.jy, viewYear]);
 
   const daysInMonth = getJalaliMonthDays(viewYear, viewMonth);
   const firstWeekday = getJalaliFirstWeekday(viewYear, viewMonth);

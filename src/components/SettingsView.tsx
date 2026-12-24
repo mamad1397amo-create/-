@@ -27,7 +27,7 @@ import {
   downloadTextFile,
 } from '../lib/preferences';
 import { getTodayIso, toPersianDigits } from '../lib/jalali';
-import { Buyer, Deal, Inquiry, InventoryItem, Supplier } from '../types/crm';
+import { Buyer, CustomReminder, Deal, Inquiry, InventoryItem, Supplier } from '../types/crm';
 import { Field, NumberInput, TextArea, TextInput } from './FormFields';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -50,6 +50,7 @@ interface SettingsViewProps {
     inventory: InventoryItem[];
     inquiries: Inquiry[];
     deals: Deal[];
+    reminders?: CustomReminder[];
   };
   onRestoreBackup: (payload: {
     suppliers?: Array<Record<string, unknown>>;
@@ -57,6 +58,7 @@ interface SettingsViewProps {
     inventory?: Array<Record<string, unknown>>;
     inquiries?: Array<Record<string, unknown>>;
     deals?: Array<Record<string, unknown>>;
+    reminders?: Array<Record<string, unknown>>;
   }) => Promise<void>;
   onToast: (kind: 'success' | 'error', text: string) => void;
 }
@@ -187,6 +189,7 @@ export function SettingsView({
       inventory: realData.inventory.map(({ id: _i, ownerId: _o, createdAt: _c, updatedAt: _u, ...rest }) => rest),
       inquiries: realData.inquiries.map(({ id: _i, ownerId: _o, createdAt: _c, updatedAt: _u, ...rest }) => rest),
       deals: realData.deals.map(({ id: _i, ownerId: _o, createdAt: _c, updatedAt: _u, ...rest }) => rest),
+      reminders: (realData.reminders || []).map(({ id: _i, ownerId: _o, createdAt: _c, updatedAt: _u, ...rest }) => rest),
     };
     downloadTextFile(`Sangnegar-Backup-${getTodayIso()}.json`, JSON.stringify(payload, null, 2));
     onToast('success', 'فایل پشتیبان کامل (JSON) دانلود شد.');

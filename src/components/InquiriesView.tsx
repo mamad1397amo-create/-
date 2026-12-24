@@ -35,7 +35,7 @@ interface InquiriesViewProps {
   suppliers: Supplier[];
   loading: boolean;
   preferences?: AppPreferences;
-  onSave: (id: string | null, data: Omit<Inquiry, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
+  onSave: (id: string | null, data: Omit<Inquiry, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<string | null | void>;
   onConvertToDeal: (inquiry: Inquiry) => void;
   onDelete: (id: string) => Promise<void>;
   onCreateReminder?: (data: Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
@@ -155,13 +155,13 @@ export function InquiriesView({
     if (!form.requestedProduct.trim()) return;
     setSaving(true);
     try {
-      await onSave(editingId, form);
+      const savedId = await onSave(editingId, form);
       if (reminderDraft.enabled && onCreateReminder) {
         await onCreateReminder({
           title: reminderDraft.title.trim() || `پیگیری استعلام ${form.inquiryCode || form.buyerName}`,
           notes: reminderDraft.notes.trim(),
           targetType: 'inquiry',
-          targetId: editingId || '',
+          targetId: editingId || savedId || '',
           targetLabel: `${form.inquiryCode} — ${form.buyerName || form.requestedProduct}`,
           dueDate: reminderDraft.dueDate || form.nextFollowUpDate || getTodayIso(),
           dueTime: reminderDraft.dueTime || '09:00',

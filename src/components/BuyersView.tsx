@@ -28,7 +28,7 @@ import {
 interface BuyersViewProps {
   buyers: Buyer[];
   loading: boolean;
-  onSave: (id: string | null, data: Omit<Buyer, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
+  onSave: (id: string | null, data: Omit<Buyer, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<string | null | void>;
   onMarkPriceUpdatedToday: (id: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onCreateReminder?: (data: Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
@@ -131,7 +131,7 @@ export function BuyersView({
     if (!form.companyName.trim()) return;
     setSaving(true);
     try {
-      await onSave(editingId, {
+      const savedId = await onSave(editingId, {
         ...form,
         priceMax: Math.max(form.priceMin, form.priceMax),
       });
@@ -140,7 +140,7 @@ export function BuyersView({
           title: reminderDraft.title.trim() || `پیگیری و ارسال قیمت برای ${form.companyName}`,
           notes: reminderDraft.notes.trim(),
           targetType: 'buyer',
-          targetId: editingId || '',
+          targetId: editingId || savedId || '',
           targetLabel: form.companyName,
           dueDate: reminderDraft.dueDate || getTodayIso(),
           dueTime: reminderDraft.dueTime || '09:00',

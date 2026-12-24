@@ -741,6 +741,15 @@ export function AlertsView({
             onTimeChange={(dueTime) => setForm({ ...form, dueTime })}
           />
 
+          {(() => {
+            const dt = combineIsoDateAndTime(form.dueDate, form.dueTime);
+            return dt && dt.getTime() < Date.now() && form.status !== 'done' ? (
+              <p className="text-[11px] text-[#B45309] bg-[#FFFBEB] border border-[#FDE68A] px-3 py-2 rounded leading-relaxed">
+                توجه: تاریخ و ساعت انتخاب‌شده گذشته است؛ پس از ثبت، این هشدار بلافاصله نمایش داده می‌شود.
+              </p>
+            ) : null;
+          })()}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="اولویت">
               <SelectInput<ReminderPriority>

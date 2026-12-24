@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   Film,
   FolderOpen,
   Image as ImageIcon,
@@ -13,7 +14,7 @@ import {
 } from 'lucide-react';
 import { InventoryItem } from '../types/crm';
 import { formatJalaliDateTime, toPersianDigits } from '../lib/jalali';
-import { formatBytesFa } from '../lib/imageUtils';
+import { compressProductImage, formatBytesFa } from '../lib/imageUtils';
 import {
   clearDirectoryHandle,
   deleteMediaItem,
@@ -31,6 +32,7 @@ import { EmptyState } from './FormFields';
 
 interface MediaGalleryViewProps {
   inventory: InventoryItem[];
+  onSetInventoryImage?: (inventoryId: string, imageDataUrl: string) => Promise<void>;
   onToast: (kind: 'success' | 'error', text: string) => void;
 }
 
@@ -46,7 +48,7 @@ interface RenderableMedia {
   createdAt?: string;
 }
 
-export function MediaGalleryView({ inventory, onToast }: MediaGalleryViewProps) {
+export function MediaGalleryView({ inventory, onSetInventoryImage, onToast }: MediaGalleryViewProps) {
   const [vaultItems, setVaultItems] = useState<MediaVaultItem[]>([]);
   const [vaultUrls, setVaultUrls] = useState<Record<string, string>>({});
   const [folderName, setFolderName] = useState<string>('');
@@ -55,6 +57,7 @@ export function MediaGalleryView({ inventory, onToast }: MediaGalleryViewProps) 
   const [folderUrls, setFolderUrls] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [scanningFolder, setScanningFolder] = useState(false);
+  const [settingPhotoId, setSettingPhotoId] = useState<string | null>(null);
 
   const [sourceTab, setSourceTab] = useState<'all' | 'upload' | 'folder'>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'image' | 'video'>('all');
@@ -66,6 +69,15 @@ export function MediaGalleryView({ inventory, onToast }: MediaGalleryViewProps) 
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fsSupported = isFileSystemAccessSupported();
+
+  useEffect(() => {
+    if (!previewItem) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPreviewItem(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [previewItem]);
 
   const refreshVault = useCallback(async () => {
     try {
@@ -141,7 +153,12 @@ export function MediaGalleryView({ inventory, onToast }: MediaGalleryViewProps) 
       try {
         await saveMediaItem(item);
         added += 1;
-      } catch {
+      } catch (err) {
+        const errName = err instanceof DOMException ? err.name : '';
+        if (errName === 'QuotaExceededError') {
+          onToast('error', 'فضای حافظه داخلی مرورگر پر شده است. برخی فایل‌های حجیم‌تر را حذف کنید.');
+          break;
+        }
         onToast('error', `ذخیره فایل ${file.name} انجام نشد.`);
       }
     }
@@ -173,7 +190,16 @@ export function MediaGalleryView({ inventory, onToast }: MediaGalleryViewProps) 
       onToast('success', `پوشه «${handle.name}» متصل شد (${toPersianDigits(files.length)} عکس/ویدیو یافت شد).`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      if (!msg.toLowerCase().includes('abort')) {
+      const lower = msg.toLowerCase();
+      if (lower.includes('abort')) {
+        return;
+      }
+      if (lower.includes('sub frames') || lower.includes('cross origin') || lower.includes('security')) {
+        onToast(
+          'error',
+          'مرورگر اجازه انتخاب مستقیم پوشه داخل پنجره پیش‌نمایش را نمی‌دهد. برنامه را در تب مستقل باز کنید یا از دکمه «افزودن از گالری / فایل‌ها» استفاده نمایید.',
+        );
+      } else {
         onToast('error', msg || 'دسترسی به پوشه انتخاب‌شده انجام نشد.');
       }
     } finally {
@@ -220,6 +246,60 @@ export function MediaGalleryView({ inventory, onToast }: MediaGalleryViewProps) 
     if (previewItem?.id === id) setPreviewItem(null);
     await refreshVault();
     onToast('success', 'فایل از گالری محلی حذف شد.');
+  };
+
+  const handleImportFolderFileToVault = async (folderId: string) => {
+    const f = folderPreviews.find((x) => x.id === folderId);
+    if (!f) return;
+    const linkedStone = inventory.find((i) => i.id === selectedLinkStoneId);
+    try {
+      await saveMediaItem({
+        id: `med_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        name: f.name,
+        mimeType: f.mimeType,
+        kind: f.kind,
+        size: f.size,
+        blob: f.file,
+        linkedInventoryId: linkedStone?.id || '',
+        linkedStoneName: linkedStone?.stoneName || '',
+        note: `واردشده از پوشه ${folderName}`,
+        source: 'upload',
+        createdAt: new Date().toISOString(),
+      });
+      await refreshVault();
+      onToast('success', `«${f.name}» در گالری برنامه ذخیره شد.`);
+    } catch {
+      onToast('error', 'ذخیره فایل در گالری انجام نشد. ممکن است حافظه مرورگر پر شده باشد.');
+    }
+  };
+
+  const handleApplyAsProductPhoto = async (item: RenderableMedia) => {
+    if (!onSetInventoryImage || item.kind !== 'image') return;
+    const targetId = item.linkedInventoryId || selectedLinkStoneId;
+    if (!targetId) {
+      onToast('error', 'ابتدا محصول مرتبط را از لیست سنگ‌ها انتخاب کنید.');
+      return;
+    }
+    setSettingPhotoId(item.id);
+    try {
+      let fileToCompress: File | null = null;
+      if (item.source === 'upload') {
+        const v = vaultItems.find((x) => x.id === item.id);
+        if (v) fileToCompress = new File([v.blob], v.name, { type: v.mimeType || 'image/jpeg' });
+      } else {
+        const f = folderPreviews.find((x) => x.id === item.id);
+        if (f) fileToCompress = f.file;
+      }
+      if (!fileToCompress) throw new Error('فایل تصویر در دسترس نیست.');
+      const dataUrl = await compressProductImage(fileToCompress);
+      await onSetInventoryImage(targetId, dataUrl);
+      const stoneName = inventory.find((i) => i.id === targetId)?.stoneName || 'محصول';
+      onToast('success', `تصویر فشرده به‌عنوان عکس اصلی «${stoneName}» ثبت شد.`);
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'ثبت عکس روی محصول انجام نشد.');
+    } finally {
+      setSettingPhotoId(null);
+    }
   };
 
   const combined = useMemo<RenderableMedia[]>(() => {
@@ -495,43 +575,77 @@ export function MediaGalleryView({ inventory, onToast }: MediaGalleryViewProps) 
                 </div>
 
                 {item.source === 'upload' ? (
-                  <div className="flex items-center gap-1.5 pt-1 border-t border-[#E5E3DD]">
-                    <Link2 className="h-3.5 w-3.5 text-[#66625A] shrink-0" />
-                    <select
-                      value={item.linkedInventoryId}
-                      onChange={(e) => void handleLinkVaultStone(item.id, e.target.value)}
-                      className="flex-1 min-w-0 rounded border border-[#E5E3DD] bg-[#F7F6F3] px-2 py-1 text-[11px] text-[#1C1B19]"
-                    >
-                      <option value="">بدون اتصال به سنگ</option>
-                      {inventory.map((i) => (
-                        <option key={i.id} value={i.id}>
-                          {i.stoneName}
-                        </option>
-                      ))}
-                    </select>
-                    {confirmDeleteId === item.id ? (
+                  <div className="space-y-1.5 pt-1 border-t border-[#E5E3DD]">
+                    <div className="flex items-center gap-1.5">
+                      <Link2 className="h-3.5 w-3.5 text-[#66625A] shrink-0" />
+                      <select
+                        value={item.linkedInventoryId}
+                        onChange={(e) => void handleLinkVaultStone(item.id, e.target.value)}
+                        className="flex-1 min-w-0 rounded border border-[#E5E3DD] bg-[#F7F6F3] px-2 py-1 text-[11px] text-[#1C1B19]"
+                      >
+                        <option value="">بدون اتصال به سنگ</option>
+                        {inventory.map((i) => (
+                          <option key={i.id} value={i.id}>
+                            {i.stoneName}
+                          </option>
+                        ))}
+                      </select>
+                      {confirmDeleteId === item.id ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteVaultItem(item.id)}
+                          className="px-2 py-1 text-[10px] font-medium bg-[#B91C1C] text-white rounded cursor-pointer"
+                        >
+                          تأیید
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(item.id)}
+                          aria-label="حذف فایل"
+                          className="p-1.5 text-[#66625A] hover:text-[#B91C1C] cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {item.kind === 'image' && onSetInventoryImage && (item.linkedInventoryId || selectedLinkStoneId) && (
                       <button
                         type="button"
-                        onClick={() => void handleDeleteVaultItem(item.id)}
-                        className="px-2 py-1 text-[10px] font-medium bg-[#B91C1C] text-white rounded cursor-pointer"
+                        disabled={settingPhotoId === item.id}
+                        onClick={() => void handleApplyAsProductPhoto(item)}
+                        className="w-full inline-flex items-center justify-center gap-1 rounded border border-[#E5E3DD] bg-white px-2 py-1 text-[11px] font-medium text-[#1F4E46] hover:bg-[#F7F6F3] disabled:opacity-60 cursor-pointer"
                       >
-                        تأیید
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(item.id)}
-                        aria-label="حذف فایل"
-                        className="p-1.5 text-[#66625A] hover:text-[#B91C1C] cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Check className="h-3 w-3" />
+                        {settingPhotoId === item.id ? 'در حال ثبت...' : 'تنظیم به‌عنوان عکس محصول'}
                       </button>
                     )}
                   </div>
                 ) : (
-                  <div className="flex items-center gap-1.5 pt-1 border-t border-[#E5E3DD] text-[11px] text-[#66625A]">
-                    <Layers className="h-3.5 w-3.5 shrink-0 text-[#1F4E46]" />
-                    <span className="truncate">پوشه: {item.linkedStoneName || folderName}</span>
+                  <div className="space-y-1.5 pt-1 border-t border-[#E5E3DD] text-[11px] text-[#66625A]">
+                    <div className="flex items-center gap-1.5">
+                      <Layers className="h-3.5 w-3.5 shrink-0 text-[#1F4E46]" />
+                      <span className="truncate">پوشه: {item.linkedStoneName || folderName}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleImportFolderFileToVault(item.id)}
+                        className="flex-1 rounded border border-[#E5E3DD] bg-white px-2 py-1 text-[10px] font-medium text-[#1C1B19] hover:bg-[#F7F6F3] cursor-pointer whitespace-nowrap"
+                      >
+                        ذخیره در گالری
+                      </button>
+                      {item.kind === 'image' && onSetInventoryImage && (
+                        <button
+                          type="button"
+                          disabled={settingPhotoId === item.id}
+                          onClick={() => void handleApplyAsProductPhoto(item)}
+                          className="flex-1 rounded bg-[#1F4E46] px-2 py-1 text-[10px] font-medium text-white hover:bg-[#173D36] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                        >
+                          {settingPhotoId === item.id ? 'در حال ثبت...' : 'عکس محصول'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

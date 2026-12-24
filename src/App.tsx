@@ -60,14 +60,16 @@ import {
 } from './lib/preferences';
 import {
   batchDeleteLocalItems,
-  clearLocalDb,
   countLocalDbRecords,
   createLocalItem,
+  createLocalItemWithId,
   deleteLocalItem,
   isLocalModeEnabled,
   loadLocalDb,
   LocalDb,
+  saveLocalDb,
   setLocalModeEnabled,
+  setLocalStorageQuotaHandler,
   updateLocalItem,
 } from './lib/localStore';
 import {
@@ -231,7 +233,8 @@ function CrmWorkspace({
     realBuyers.length +
     realInventory.length +
     realInquiries.length +
-    realDeals.length;
+    realDeals.length +
+    realReminders.length;
 
   const [deletingSample, setDeletingSample] = useState(false);
   const [deletingAll, setDeletingAll] = useState(false);
@@ -250,6 +253,14 @@ function CrmWorkspace({
   const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  // Warn immediately if localStorage runs out of space (e.g. many product photos in offline mode)
+  useEffect(() => {
+    setLocalStorageQuotaHandler(() => {
+      pushToast('error', 'فضای حافظه مرورگر برای ذخیره محلی پر شده است. می‌توانید چند عکس بزرگ را حذف یا اطلاعات را به فضای ابری منتقل کنید.');
+    });
+    return () => setLocalStorageQuotaHandler(null);
+  }, [pushToast]);
 
   // Global search keyboard shortcut (Ctrl+K / Cmd+K)
   useEffect(() => {
@@ -320,7 +331,9 @@ function CrmWorkspace({
       (items) => {
         setCloudReminders(items);
       },
-      () => {},
+      () => {
+        pushToast('error', 'دریافت هشدارهای زمان‌بندی‌شده از فضای ابری انجام نشد.');
+      },
     );
 
     return () => {
@@ -417,12 +430,13 @@ function CrmWorkspace({
   const handleDeleteAllRealData = async () => {
     setDeletingAll(true);
     try {
-      const targets: Array<{ collectionName: 'suppliers' | 'buyers' | 'inventory' | 'inquiries' | 'deals'; id: string }> = [
+      const targets: Array<{ collectionName: 'suppliers' | 'buyers' | 'inventory' | 'inquiries' | 'deals' | 'reminders'; id: string }> = [
         ...realSuppliers.map((s) => ({ collectionName: 'suppliers' as const, id: s.id })),
         ...realBuyers.map((b) => ({ collectionName: 'buyers' as const, id: b.id })),
         ...realInventory.map((i) => ({ collectionName: 'inventory' as const, id: i.id })),
         ...realInquiries.map((q) => ({ collectionName: 'inquiries' as const, id: q.id })),
         ...realDeals.map((d) => ({ collectionName: 'deals' as const, id: d.id })),
+        ...realReminders.map((r) => ({ collectionName: 'reminders' as const, id: r.id })),
       ];
       if (isLocalMode) {
         setLocalDb((prev) => batchDeleteLocalItems(prev, targets));
@@ -443,6 +457,7 @@ function CrmWorkspace({
     inventory?: Array<Record<string, unknown>>;
     inquiries?: Array<Record<string, unknown>>;
     deals?: Array<Record<string, unknown>>;
+    reminders?: Array<Record<string, unknown>>;
   }) => {
     if (guardDemoWrite()) return;
     let count = 0;
@@ -466,6 +481,10 @@ function CrmWorkspace({
       }
       for (const d of (payload.deals || []).slice(0, 200)) {
         next = createLocalItem(next, 'deals', 'dl', sanitizeDealPayload(d as unknown as Omit<Deal, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid));
+        count++;
+      }
+      for (const r of (payload.reminders || []).slice(0, 200)) {
+        next = createLocalItem(next, 'reminders', 'rem', sanitizeReminderPayload(r as unknown as Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid));
         count++;
       }
       setLocalDb(next);
@@ -513,6 +532,14 @@ function CrmWorkspace({
       );
       count++;
     }
+    for (const r of (payload.reminders || []).slice(0, 100)) {
+      await createRecord(
+        'reminders',
+        'rem',
+        sanitizeReminderPayload(r as unknown as Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid),
+      );
+      count++;
+    }
     pushToast('success', `${toPersianDigits(count)} رکورد از فایل پشتیبان بازیابی شد.`);
   };
 
@@ -520,8 +547,8 @@ function CrmWorkspace({
   const saveSupplier = async (
     id: string | null,
     data: Omit<Supplier, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
-  ) => {
-    if (guardDemoWrite()) return;
+  ): Promise<string | null> => {
+    if (guardDemoWrite()) return null;
     const payload = sanitizeSupplierPayload(data, activeUid);
     if (isLocalMode) {
       if (id) {
@@ -529,11 +556,17 @@ function CrmWorkspace({
         void _o;
         setLocalDb((prev) => updateLocalItem(prev, 'suppliers', id, updateFields));
         pushToast('success', 'اطلاعات تأمین‌کننده به‌روزرسانی شد.');
+        return id;
       } else {
-        setLocalDb((prev) => createLocalItem(prev, 'suppliers', 'sup', payload));
+        let createdId: string | null = null;
+        setLocalDb((prev) => {
+          const res = createLocalItemWithId(prev, 'suppliers', 'sup', payload);
+          createdId = res.id;
+          return res.db;
+        });
         pushToast('success', 'تأمین‌کننده جدید روی دستگاه ثبت شد.');
+        return createdId;
       }
-      return;
     }
     try {
       if (id) {
@@ -541,12 +574,15 @@ function CrmWorkspace({
         void _o;
         await updateRecord('suppliers', id, updateFields);
         pushToast('success', 'اطلاعات تأمین‌کننده به‌روزرسانی شد.');
+        return id;
       } else {
-        await createRecord('suppliers', 'sup', payload);
+        const createdId = await createRecord('suppliers', 'sup', payload);
         pushToast('success', 'تأمین‌کننده جدید ثبت شد.');
+        return createdId;
       }
     } catch {
       pushToast('error', 'ذخیره اطلاعات تأمین‌کننده انجام نشد.');
+      return null;
     }
   };
 
@@ -568,8 +604,8 @@ function CrmWorkspace({
   const saveBuyer = async (
     id: string | null,
     data: Omit<Buyer, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
-  ) => {
-    if (guardDemoWrite()) return;
+  ): Promise<string | null> => {
+    if (guardDemoWrite()) return null;
     const payload = sanitizeBuyerPayload(data, activeUid);
     if (isLocalMode) {
       if (id) {
@@ -577,11 +613,17 @@ function CrmWorkspace({
         void _o;
         setLocalDb((prev) => updateLocalItem(prev, 'buyers', id, updateFields));
         pushToast('success', 'اطلاعات خریدار به‌روزرسانی شد.');
+        return id;
       } else {
-        setLocalDb((prev) => createLocalItem(prev, 'buyers', 'buy', payload));
+        let createdId: string | null = null;
+        setLocalDb((prev) => {
+          const res = createLocalItemWithId(prev, 'buyers', 'buy', payload);
+          createdId = res.id;
+          return res.db;
+        });
         pushToast('success', 'خریدار جدید روی دستگاه ثبت شد.');
+        return createdId;
       }
-      return;
     }
     try {
       if (id) {
@@ -589,12 +631,15 @@ function CrmWorkspace({
         void _o;
         await updateRecord('buyers', id, updateFields);
         pushToast('success', 'اطلاعات خریدار به‌روزرسانی شد.');
+        return id;
       } else {
-        await createRecord('buyers', 'buy', payload);
+        const createdId = await createRecord('buyers', 'buy', payload);
         pushToast('success', 'خریدار جدید ثبت شد.');
+        return createdId;
       }
     } catch {
       pushToast('error', 'ذخیره اطلاعات خریدار انجام نشد.');
+      return null;
     }
   };
 
@@ -616,8 +661,8 @@ function CrmWorkspace({
   const saveInventory = async (
     id: string | null,
     data: Omit<InventoryItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
-  ) => {
-    if (guardDemoWrite()) return;
+  ): Promise<string | null> => {
+    if (guardDemoWrite()) return null;
     const payload = sanitizeInventoryPayload(data, activeUid);
     if (isLocalMode) {
       if (id) {
@@ -625,11 +670,17 @@ function CrmWorkspace({
         void _o;
         setLocalDb((prev) => updateLocalItem(prev, 'inventory', id, updateFields));
         pushToast('success', 'اطلاعات موجودی به‌روزرسانی شد.');
+        return id;
       } else {
-        setLocalDb((prev) => createLocalItem(prev, 'inventory', 'inv', payload));
+        let createdId: string | null = null;
+        setLocalDb((prev) => {
+          const res = createLocalItemWithId(prev, 'inventory', 'inv', payload);
+          createdId = res.id;
+          return res.db;
+        });
         pushToast('success', 'قلم موجودی جدید روی دستگاه ثبت شد.');
+        return createdId;
       }
-      return;
     }
     try {
       if (id) {
@@ -637,13 +688,30 @@ function CrmWorkspace({
         void _o;
         await updateRecord('inventory', id, updateFields);
         pushToast('success', 'اطلاعات موجودی به‌روزرسانی شد.');
+        return id;
       } else {
-        await createRecord('inventory', 'inv', payload);
+        const createdId = await createRecord('inventory', 'inv', payload);
         pushToast('success', 'قلم موجودی جدید ثبت شد.');
+        return createdId;
       }
     } catch {
       pushToast('error', 'ذخیره اطلاعات موجودی انجام نشد.');
+      return null;
     }
+  };
+
+  const setInventoryImage = async (inventoryId: string, imageDataUrl: string) => {
+    if (guardDemoWrite()) return;
+    const existing = realInventory.find((i) => i.id === inventoryId);
+    if (!existing) return;
+    const sanitized = sanitizeInventoryPayload({ ...existing, imageDataUrl }, activeUid);
+    const { ownerId: _o, ...updateFields } = sanitized;
+    void _o;
+    if (isLocalMode) {
+      setLocalDb((prev) => updateLocalItem(prev, 'inventory', inventoryId, updateFields));
+      return;
+    }
+    await updateRecord('inventory', inventoryId, updateFields);
   };
 
   const confirmInventoryToday = async (id: string) => {
@@ -664,8 +732,8 @@ function CrmWorkspace({
   const saveInquiry = async (
     id: string | null,
     data: Omit<Inquiry, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
-  ) => {
-    if (guardDemoWrite()) return;
+  ): Promise<string | null> => {
+    if (guardDemoWrite()) return null;
     const payload = sanitizeInquiryPayload(data, activeUid);
     if (isLocalMode) {
       if (id) {
@@ -673,11 +741,17 @@ function CrmWorkspace({
         void _o;
         setLocalDb((prev) => updateLocalItem(prev, 'inquiries', id, updateFields));
         pushToast('success', 'استعلام به‌روزرسانی شد.');
+        return id;
       } else {
-        setLocalDb((prev) => createLocalItem(prev, 'inquiries', 'inq', payload));
+        let createdId: string | null = null;
+        setLocalDb((prev) => {
+          const res = createLocalItemWithId(prev, 'inquiries', 'inq', payload);
+          createdId = res.id;
+          return res.db;
+        });
         pushToast('success', 'استعلام جدید روی دستگاه ثبت شد.');
+        return createdId;
       }
-      return;
     }
     try {
       if (id) {
@@ -693,12 +767,15 @@ function CrmWorkspace({
           await updateRecord('inquiries', id, updateFields);
         }
         pushToast('success', 'استعلام به‌روزرسانی شد.');
+        return id;
       } else {
-        await createRecord('inquiries', 'inq', payload);
+        const createdId = await createRecord('inquiries', 'inq', payload);
         pushToast('success', 'استعلام جدید ثبت شد.');
+        return createdId;
       }
     } catch {
       pushToast('error', 'ذخیره استعلام انجام نشد.');
+      return null;
     }
   };
 
@@ -706,8 +783,8 @@ function CrmWorkspace({
     id: string | null,
     data: Omit<Deal, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
     sourceInquiry?: Inquiry | null,
-  ) => {
-    if (guardDemoWrite()) return;
+  ): Promise<string | null> => {
+    if (guardDemoWrite()) return null;
     const payload = sanitizeDealPayload(data, activeUid);
     if (isLocalMode) {
       if (id) {
@@ -715,17 +792,21 @@ function CrmWorkspace({
         void _o;
         setLocalDb((prev) => updateLocalItem(prev, 'deals', id, updateFields));
         pushToast('success', 'معامله به‌روزرسانی شد.');
+        return id;
       } else {
+        let createdId: string | null = null;
         setLocalDb((prev) => {
-          let next = createLocalItem(prev, 'deals', 'dl', payload);
+          const res = createLocalItemWithId(prev, 'deals', 'dl', payload);
+          createdId = res.id;
+          let next = res.db;
           if (sourceInquiry && sourceInquiry.status !== 'converted') {
             next = updateLocalItem(next, 'inquiries', sourceInquiry.id, { status: 'converted' });
           }
           return next;
         });
         pushToast('success', 'معامله جدید در دفتر مالی دستگاه ثبت شد.');
+        return createdId;
       }
-      return;
     }
     try {
       if (id) {
@@ -738,15 +819,18 @@ function CrmWorkspace({
           await updateRecord('deals', id, updateFields);
         }
         pushToast('success', 'معامله به‌روزرسانی شد.');
+        return id;
       } else {
-        await createRecord('deals', 'dl', payload);
+        const createdId = await createRecord('deals', 'dl', payload);
         if (sourceInquiry && sourceInquiry.status !== 'converted') {
           await updateRecord('inquiries', sourceInquiry.id, { status: 'converted' });
         }
         pushToast('success', 'معامله جدید در دفتر مالی ثبت شد.');
+        return createdId;
       }
     } catch {
       pushToast('error', 'ذخیره معامله انجام نشد.');
+      return null;
     }
   };
 
@@ -824,9 +908,10 @@ function CrmWorkspace({
         if (r.status === 'done') continue;
         const dueAt = combineIsoDateAndTime(r.dueDate, r.dueTime);
         if (!dueAt || dueAt.getTime() > now) continue;
-        const key = `${r.id}_${r.dueDate}_${r.dueTime}`;
+        const stamp = `${r.dueDate}T${r.dueTime}`;
+        const key = `${r.id}_${stamp}`;
         if (notifiedKeysRef.current.has(key)) continue;
-        if (r.lastNotifiedAt && r.lastNotifiedAt === `${r.dueDate}T${r.dueTime}`) continue;
+        if (r.lastNotifiedAt && r.lastNotifiedAt === stamp) continue;
 
         notifiedKeysRef.current.add(key);
         setDueReminderBanner(r);
@@ -839,6 +924,20 @@ function CrmWorkspace({
     const timer = setInterval(checkDue, 20_000);
     return () => clearInterval(timer);
   }, [demoMode, realReminders]);
+
+  const dismissDueBanner = async (r: CustomReminder) => {
+    setDueReminderBanner(null);
+    const stamp = `${r.dueDate}T${r.dueTime}`;
+    try {
+      if (isLocalMode) {
+        setLocalDb((prev) => updateLocalItem(prev, 'reminders', r.id, { lastNotifiedAt: stamp }));
+      } else if (user && emailVerified) {
+        await updateRecord('reminders', r.id, { lastNotifiedAt: stamp });
+      }
+    } catch {
+      // Keep dismissed locally in notifiedKeysRef
+    }
+  };
 
   const handleResendVerification = async () => {
     if (!user) return;
@@ -886,37 +985,63 @@ function CrmWorkspace({
       return;
     }
     setSyncingLocal(true);
+    let remaining: LocalDb = {
+      suppliers: [...localSnapshot.suppliers],
+      buyers: [...localSnapshot.buyers],
+      inventory: [...localSnapshot.inventory],
+      inquiries: [...localSnapshot.inquiries],
+      deals: [...localSnapshot.deals],
+      reminders: [...localSnapshot.reminders],
+    };
+    let pushed = 0;
     try {
-      let pushed = 0;
       for (const s of localSnapshot.suppliers) {
         await createRecord('suppliers', 'sup', sanitizeSupplierPayload(s, user.uid));
+        remaining = { ...remaining, suppliers: remaining.suppliers.filter((x) => x.id !== s.id) };
+        saveLocalDb(remaining);
         pushed += 1;
       }
       for (const b of localSnapshot.buyers) {
         await createRecord('buyers', 'buy', sanitizeBuyerPayload(b, user.uid));
+        remaining = { ...remaining, buyers: remaining.buyers.filter((x) => x.id !== b.id) };
+        saveLocalDb(remaining);
         pushed += 1;
       }
       for (const i of localSnapshot.inventory) {
         await createRecord('inventory', 'inv', sanitizeInventoryPayload(i, user.uid));
+        remaining = { ...remaining, inventory: remaining.inventory.filter((x) => x.id !== i.id) };
+        saveLocalDb(remaining);
         pushed += 1;
       }
       for (const q of localSnapshot.inquiries) {
         await createRecord('inquiries', 'inq', sanitizeInquiryPayload(q, user.uid));
+        remaining = { ...remaining, inquiries: remaining.inquiries.filter((x) => x.id !== q.id) };
+        saveLocalDb(remaining);
         pushed += 1;
       }
       for (const d of localSnapshot.deals) {
         await createRecord('deals', 'dl', sanitizeDealPayload(d, user.uid));
+        remaining = { ...remaining, deals: remaining.deals.filter((x) => x.id !== d.id) };
+        saveLocalDb(remaining);
         pushed += 1;
       }
       for (const r of localSnapshot.reminders) {
         await createRecord('reminders', 'rem', sanitizeReminderPayload(r, user.uid));
+        remaining = { ...remaining, reminders: remaining.reminders.filter((x) => x.id !== r.id) };
+        saveLocalDb(remaining);
         pushed += 1;
       }
-      clearLocalDb();
-      setPendingLocalSyncCount(0);
+      setLocalDb(remaining);
+      setPendingLocalSyncCount(countLocalDbRecords(remaining));
       pushToast('success', `${toPersianDigits(pushed)} رکورد محلی با موفقیت به فضای ابری منتقل شد.`);
     } catch {
-      pushToast('error', 'همگام‌سازی برخی اطلاعات انجام نشد. اتصال اینترنت را بررسی کرده و دوباره امتحان کنید.');
+      const left = countLocalDbRecords(remaining);
+      setLocalDb(remaining);
+      setPendingLocalSyncCount(left);
+      pushToast(
+        'error',
+        `انتقال بعد از ${toPersianDigits(pushed)} مورد متوقف شد؛ ${toPersianDigits(left)} رکورد باقی‌مانده بدون تکرار آماده تلاش مجدد است.`,
+      );
     } finally {
       setSyncingLocal(false);
     }
@@ -1286,7 +1411,7 @@ function CrmWorkspace({
               </button>
               <button
                 type="button"
-                onClick={() => setDueReminderBanner(null)}
+                onClick={() => void dismissDueBanner(dueReminderBanner)}
                 aria-label="بستن اعلان"
                 className="p-1 text-white/80 hover:text-white cursor-pointer"
               >
@@ -1366,6 +1491,7 @@ function CrmWorkspace({
               inquiries={inquiries}
               deals={deals}
               alerts={alerts}
+              reminders={reminders}
               seeding={false}
               onEnterDemoMode={() => handleToggleDemoMode(true)}
               onNavigate={navigate}
@@ -1463,6 +1589,7 @@ function CrmWorkspace({
           {section === 'gallery' && (
             <MediaGalleryView
               inventory={inventory}
+              onSetInventoryImage={setInventoryImage}
               onToast={pushToast}
             />
           )}
@@ -1512,6 +1639,7 @@ function CrmWorkspace({
                 inventory: realInventory,
                 inquiries: realInquiries,
                 deals: realDeals,
+                reminders: realReminders,
               }}
               onRestoreBackup={handleRestoreBackup}
               onToast={pushToast}
@@ -1570,6 +1698,7 @@ function CrmWorkspace({
         inventory={inventory}
         inquiries={inquiries}
         deals={deals}
+        reminders={reminders}
         onNavigate={navigate}
       />
 
@@ -1583,6 +1712,12 @@ export default function App() {
   const [localMode, setLocalMode] = useState<boolean>(isLocalModeEnabled);
   const [authReady, setAuthReady] = useState<boolean>(isLocalModeEnabled);
   const [user, setUser] = useState<User | null>(null);
+  const [authTheme, setAuthTheme] = useState<AppTheme>(loadTheme);
+
+  const handleAuthTheme = useCallback((next: AppTheme) => {
+    setAuthTheme(next);
+    saveTheme(next);
+  }, []);
 
   useEffect(() => {
     if (localMode) return;
@@ -1648,7 +1783,11 @@ export default function App() {
           onExitLocalMode={exitLocalMode}
         />
       ) : (
-        <AuthGate onEnterLocalMode={enterLocalMode} />
+        <AuthGate
+          onEnterLocalMode={enterLocalMode}
+          theme={authTheme}
+          onChangeTheme={handleAuthTheme}
+        />
       )}
     </ErrorBoundary>
   );

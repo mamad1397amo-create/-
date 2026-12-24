@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Check, FileSpreadsheet, ImagePlus, Layers, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import {
   CustomReminder,
@@ -44,7 +44,7 @@ interface InventoryViewProps {
   items: InventoryItem[];
   suppliers: Supplier[];
   loading: boolean;
-  onSave: (id: string | null, data: Omit<InventoryItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
+  onSave: (id: string | null, data: Omit<InventoryItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<string | null | void>;
   onConfirmToday: (id: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onCreateReminder?: (data: Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
@@ -86,6 +86,9 @@ function StoneSwatch({
 }) {
   const [failed, setFailed] = useState(false);
   const src = imageDataUrl || SWATCH_MAP[category];
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
   if (src && !failed) {
     return (
       <button
@@ -135,6 +138,15 @@ export function InventoryView({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!zoomed) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomed(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoomed]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -218,13 +230,13 @@ export function InventoryView({
     if (!form.stoneName.trim()) return;
     setSaving(true);
     try {
-      await onSave(editingId, form);
+      const savedId = await onSave(editingId, form);
       if (reminderDraft.enabled && onCreateReminder) {
         await onCreateReminder({
           title: reminderDraft.title.trim() || `تأیید و پیگیری موجودی ${form.stoneName}`,
           notes: reminderDraft.notes.trim(),
           targetType: 'inventory',
-          targetId: editingId || '',
+          targetId: editingId || savedId || '',
           targetLabel: form.stoneName,
           dueDate: reminderDraft.dueDate || getTodayIso(),
           dueTime: reminderDraft.dueTime || '09:00',

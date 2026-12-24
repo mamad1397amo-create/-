@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, FileText, Layers, ReceiptText, Search, Users, X } from 'lucide-react';
-import { Buyer, Deal, Inquiry, InventoryItem, NavSection, Supplier } from '../types/crm';
-import { formatToman, toPersianDigits } from '../lib/jalali';
+import { Bell, Building2, FileText, Layers, ReceiptText, Search, Users, X } from 'lucide-react';
+import { Buyer, CustomReminder, Deal, Inquiry, InventoryItem, NavSection, Supplier } from '../types/crm';
+import { formatJalali, formatTimeFa, formatToman, toPersianDigits } from '../lib/jalali';
 
 interface GlobalSearchModalProps {
   open: boolean;
@@ -11,6 +11,7 @@ interface GlobalSearchModalProps {
   inventory: InventoryItem[];
   inquiries: Inquiry[];
   deals: Deal[];
+  reminders?: CustomReminder[];
   onNavigate: (section: NavSection) => void;
 }
 
@@ -31,14 +32,17 @@ export function GlobalSearchModal({
   inventory,
   inquiries,
   deals,
+  reminders = [],
   onNavigate,
 }: GlobalSearchModalProps) {
   const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) {
       setQuery('');
+      setActiveIndex(0);
       return;
     }
     const timer = setTimeout(() => inputRef.current?.focus(), 40);
@@ -51,6 +55,10 @@ export function GlobalSearchModal({
       window.removeEventListener('keydown', onKey);
     };
   }, [open, onClose]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query]);
 
   const hits = useMemo<SearchHit[]>(() => {
     const q = query.trim().toLowerCase();
@@ -151,8 +159,25 @@ export function GlobalSearchModal({
       }
     }
 
+    for (const r of reminders) {
+      if (
+        r.title.toLowerCase().includes(q) ||
+        r.notes.toLowerCase().includes(q) ||
+        r.targetLabel.toLowerCase().includes(q)
+      ) {
+        results.push({
+          id: `r_${r.id}`,
+          section: 'alerts',
+          groupLabel: 'هشدار و یادآور',
+          title: r.title,
+          subtitle: `${formatJalali(r.dueDate)} · ساعت ${formatTimeFa(r.dueTime)}${r.targetLabel ? ` · ${r.targetLabel}` : ''}`,
+          icon: Bell,
+        });
+      }
+    }
+
     return results.slice(0, 20);
-  }, [query, suppliers, buyers, inventory, inquiries, deals]);
+  }, [query, suppliers, buyers, inventory, inquiries, deals, reminders]);
 
   if (!open) return null;
 
@@ -172,7 +197,24 @@ export function GlobalSearchModal({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="جستجوی سریع در همه ۵ جدول (نام سنگ، خریدار، پالت، شماره چک، تلفن)..."
+            onKeyDown={(e) => {
+              if (hits.length === 0) return;
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setActiveIndex((prev) => (prev + 1) % hits.length);
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setActiveIndex((prev) => (prev - 1 + hits.length) % hits.length);
+              } else if (e.key === 'Enter') {
+                e.preventDefault();
+                const picked = hits[activeIndex] || hits[0];
+                if (picked) {
+                  onNavigate(picked.section);
+                  onClose();
+                }
+              }
+            }}
+            placeholder="جستجوی سریع در همه ۵ جدول و هشدارها (نام سنگ، خریدار، چک، یادآور)..."
             className="flex-1 bg-transparent text-sm text-[#1C1B19] placeholder:text-[#9A958B] focus:outline-none"
           />
           <button
@@ -195,17 +237,21 @@ export function GlobalSearchModal({
               نتیجه‌ای برای «{query}» پیدا نشد.
             </div>
           ) : (
-            hits.map((h) => {
+            hits.map((h, idx) => {
               const Icon = h.icon;
+              const isHighlighted = idx === activeIndex;
               return (
                 <button
                   key={h.id}
                   type="button"
+                  onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => {
                     onNavigate(h.section);
                     onClose();
                   }}
-                  className="w-full px-5 py-3 text-right hover:bg-[#F7F6F3] transition-colors flex items-start gap-3 cursor-pointer"
+                  className={`w-full px-5 py-3 text-right transition-colors flex items-start gap-3 cursor-pointer ${
+                    isHighlighted ? 'bg-[#F7F6F3]' : 'hover:bg-[#F7F6F3]'
+                  }`}
                 >
                   <Icon className="h-4 w-4 text-[#1F4E46] mt-0.5 shrink-0" />
                   <div className="min-w-0 flex-1">

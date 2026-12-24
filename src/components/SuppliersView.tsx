@@ -30,7 +30,7 @@ import {
 interface SuppliersViewProps {
   suppliers: Supplier[];
   loading: boolean;
-  onSave: (id: string | null, data: Omit<Supplier, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
+  onSave: (id: string | null, data: Omit<Supplier, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<string | null | void>;
   onMarkQueriedToday: (id: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onCreateReminder?: (data: Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
@@ -113,13 +113,13 @@ export function SuppliersView({
     if (!form.companyName.trim()) return;
     setSaving(true);
     try {
-      await onSave(editingId, form);
+      const savedId = await onSave(editingId, form);
       if (reminderDraft.enabled && onCreateReminder) {
         await onCreateReminder({
           title: reminderDraft.title.trim() || `استعلام از ${form.companyName}`,
           notes: reminderDraft.notes.trim(),
           targetType: 'supplier',
-          targetId: editingId || '',
+          targetId: editingId || savedId || '',
           targetLabel: form.companyName,
           dueDate: reminderDraft.dueDate || getTodayIso(),
           dueTime: reminderDraft.dueTime || '09:00',
