@@ -57,6 +57,18 @@ function mapFirebaseAuthError(err: unknown): string {
   return 'ورود به حساب ابری انجام نشد. لطفاً دوباره امتحان کنید یا از حالت محلی و آفلاین استفاده کنید.';
 }
 
+function isNetworkAuthError(err: unknown): boolean {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code)
+      : '';
+  const msg = err instanceof Error ? err.message : '';
+  return code === 'auth/network-request-failed' || msg.includes('network-request-failed');
+}
+
+const OFFLINE_NETWORK_MESSAGE =
+  'اتصال به سرورهای ابری برقرار نشد (ممکن است به دلیل فیلترینگ/محدودیت سرویس گوگل، مسدودکننده مرورگر یا قطعی اینترنت باشد). بدون فیلترشکن می‌توانید با دکمه زیر وارد حالت محلی و آفلاین شوید و بعداً با اتصال به اینترنت همگام نمایید.';
+
 export function AuthGate({ onEnterLocalMode, theme = 'light', onChangeTheme }: AuthGateProps) {
   const [authTab, setAuthTab] = useState<AuthTab>('login');
   const [email, setEmail] = useState('');
@@ -65,24 +77,53 @@ export function AuthGate({ onEnterLocalMode, theme = 'light', onChangeTheme }: A
   const [loadingEmail, setLoadingEmail] = useState(false);
   const [loadingGoogle, setLoadingGoogle] = useState(false);
   const [error, setError] = useState('');
+  const [isNetworkError, setIsNetworkError] = useState(false);
   const [notice, setNotice] = useState('');
 
+  const showNetworkError = () => {
+    setIsNetworkError(true);
+    setError(OFFLINE_NETWORK_MESSAGE);
+  };
+
   const handleGoogleSignIn = async () => {
-    setLoadingGoogle(true);
     setError('');
+    setIsNetworkError(false);
     setNotice('');
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      showNetworkError();
+      return;
+    }
+    setLoadingGoogle(true);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setError(mapFirebaseAuthError(err));
+      if (isNetworkAuthError(err)) {
+        showNetworkError();
+      } else {
+        setError(mapFirebaseAuthError(err));
+      }
     } finally {
       setLoadingGoogle(false);
+    }
+  };
+
+  const runEmailAuthOnce = async (trimmedEmail: string) => {
+    if (authTab === 'login') {
+      await signInWithEmailAndPassword(auth, trimmedEmail, password);
+    } else {
+      const cred = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
+      try {
+        await sendEmailVerification(cred.user);
+      } catch {
+        // User can resend from banner inside app
+      }
     }
   };
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setIsNetworkError(false);
     setNotice('');
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !password) {
@@ -99,21 +140,35 @@ export function AuthGate({ onEnterLocalMode, theme = 'light', onChangeTheme }: A
         return;
       }
     }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      showNetworkError();
+      return;
+    }
 
     setLoadingEmail(true);
     try {
-      if (authTab === 'login') {
-        await signInWithEmailAndPassword(auth, trimmedEmail, password);
-      } else {
-        const cred = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
+      await runEmailAuthOnce(trimmedEmail);
+    } catch (err) {
+      if (isNetworkAuthError(err) && (typeof navigator === 'undefined' || navigator.onLine)) {
+        // One brief retry catches transient mobile/4G drops
+        await new Promise((r) => setTimeout(r, 600));
         try {
-          await sendEmailVerification(cred.user);
-        } catch {
-          // User can resend from banner inside app
+          await runEmailAuthOnce(trimmedEmail);
+          return;
+        } catch (retryErr) {
+          if (isNetworkAuthError(retryErr)) {
+            showNetworkError();
+          } else {
+            setError(mapFirebaseAuthError(retryErr));
+          }
+          return;
         }
       }
-    } catch (err) {
-      setError(mapFirebaseAuthError(err));
+      if (isNetworkAuthError(err)) {
+        showNetworkError();
+      } else {
+        setError(mapFirebaseAuthError(err));
+      }
     } finally {
       setLoadingEmail(false);
     }
@@ -121,10 +176,15 @@ export function AuthGate({ onEnterLocalMode, theme = 'light', onChangeTheme }: A
 
   const handleResetPassword = async () => {
     setError('');
+    setIsNetworkError(false);
     setNotice('');
     const trimmedEmail = email.trim();
     if (!trimmedEmail) {
       setError('ابتدا ایمیل خود را در کادر بالا وارد کنید، سپس روی بازیابی رمز بزنید.');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      showNetworkError();
       return;
     }
     setLoadingEmail(true);
@@ -132,7 +192,11 @@ export function AuthGate({ onEnterLocalMode, theme = 'light', onChangeTheme }: A
       await sendPasswordResetEmail(auth, trimmedEmail);
       setNotice('لینک بازیابی رمز عبور به ایمیل شما ارسال شد.');
     } catch (err) {
-      setError(mapFirebaseAuthError(err));
+      if (isNetworkAuthError(err)) {
+        showNetworkError();
+      } else {
+        setError(mapFirebaseAuthError(err));
+      }
     } finally {
       setLoadingEmail(false);
     }
@@ -184,6 +248,7 @@ export function AuthGate({ onEnterLocalMode, theme = 'light', onChangeTheme }: A
                     onClick={() => {
                       setAuthTab('login');
                       setError('');
+                      setIsNetworkError(false);
                       setNotice('');
                     }}
                     className={`px-3 py-1 text-xs rounded cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
@@ -197,6 +262,7 @@ export function AuthGate({ onEnterLocalMode, theme = 'light', onChangeTheme }: A
                     onClick={() => {
                       setAuthTab('signup');
                       setError('');
+                      setIsNetworkError(false);
                       setNotice('');
                     }}
                     className={`px-3 py-1 text-xs rounded cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
@@ -209,9 +275,19 @@ export function AuthGate({ onEnterLocalMode, theme = 'light', onChangeTheme }: A
               </div>
 
               {error && (
-                <p className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] px-3.5 py-2.5 rounded leading-relaxed">
-                  {error}
-                </p>
+                <div className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] px-3.5 py-2.5 rounded leading-relaxed space-y-2.5">
+                  <p>{error}</p>
+                  {isNetworkError && (
+                    <button
+                      type="button"
+                      onClick={onEnterLocalMode}
+                      className="inline-flex items-center justify-center gap-1.5 rounded bg-[#1F4E46] px-3.5 py-1.5 text-[11px] font-medium text-white hover:bg-[#173D36] transition-colors cursor-pointer"
+                    >
+                      <HardDrive className="h-3.5 w-3.5" />
+                      <span>ورود فوری در حالت محلی و آفلاین</span>
+                    </button>
+                  )}
+                </div>
               )}
               {notice && (
                 <p className="text-xs text-[#15803D] bg-[#F0FDF4] border border-[#BBF7D0] px-3.5 py-2.5 rounded leading-relaxed">

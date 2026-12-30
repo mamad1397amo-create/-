@@ -11,7 +11,7 @@ import {
   TRUST_LEVEL_LABELS,
   TrustLevel,
 } from '../types/crm';
-import { daysDiffFromToday, formatJalali, formatJalaliDateTime, getTodayIso, toPersianDigits } from '../lib/jalali';
+import { daysDiffFromToday, formatJalali, formatJalaliDateTime, getTodayIso, toLatinDigits, toPersianDigits } from '../lib/jalali';
 import { exportSingleTable } from '../lib/excel';
 import { Drawer } from './Drawer';
 import { createEmptyInlineReminder, InlineReminderDraft, InlineReminderSection } from './InlineReminderSection';
@@ -242,7 +242,7 @@ export function SuppliersView({
                       <div className="text-[#1C1B19] text-xs">{s.contactPerson || '—'}</div>
                       {s.phone ? (
                         <a
-                          href={`tel:${s.phone.replace(/\s+/g, '')}`}
+                          href={`tel:${toLatinDigits(s.phone).replace(/[^\d+]/g, '')}`}
                           className="mt-0.5 block text-xs font-mono text-[#1F4E46] hover:underline tabular-nums"
                           dir="ltr"
                         >

@@ -115,7 +115,7 @@ export function createLocalItemWithId<K extends LocalCollectionName>(
   col: K,
   prefix: string,
   payload: Record<string, unknown>,
-): { db: LocalDb; id: string } {
+): { db: LocalDb; id: string; ok: boolean } {
   const now = new Date().toISOString();
   const id = generateLocalId(prefix);
   const record = {
@@ -129,8 +129,10 @@ export function createLocalItemWithId<K extends LocalCollectionName>(
     ...db,
     [col]: [record, ...db[col]],
   };
-  saveLocalDb(next);
-  return { db: next, id };
+  if (!saveLocalDb(next)) {
+    return { db, id: '', ok: false };
+  }
+  return { db: next, id, ok: true };
 }
 
 export function createLocalItem<K extends LocalCollectionName>(
@@ -157,8 +159,7 @@ export function updateLocalItem<K extends LocalCollectionName>(
     ...db,
     [col]: nextList,
   };
-  saveLocalDb(next);
-  return next;
+  return saveLocalDb(next) ? next : db;
 }
 
 export function deleteLocalItem<K extends LocalCollectionName>(
@@ -171,8 +172,7 @@ export function deleteLocalItem<K extends LocalCollectionName>(
     ...db,
     [col]: list.filter((item) => item.id !== id),
   };
-  saveLocalDb(next);
-  return next;
+  return saveLocalDb(next) ? next : db;
 }
 
 export function batchDeleteLocalItems(
@@ -198,6 +198,5 @@ export function batchDeleteLocalItems(
     deals: db.deals.filter((x) => !removeMap.deals.has(x.id)),
     reminders: db.reminders.filter((x) => !removeMap.reminders.has(x.id)),
   };
-  saveLocalDb(next);
-  return next;
+  return saveLocalDb(next) ? next : db;
 }

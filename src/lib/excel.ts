@@ -24,6 +24,27 @@ function setRtlSheet(ws: XLSX.WorkSheet) {
   ws['!views'] = [{ rightToLeft: true }];
 }
 
+function sanitizeExcelCell(val: unknown): unknown {
+  if (typeof val !== 'string') return val;
+  if (/^[=+\-@\t\r]/.test(val)) return `'${val}`;
+  return val;
+}
+
+function sanitizeExcelRows(rows: Record<string, unknown>[]): Record<string, unknown>[] {
+  return rows.map((row) => {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(row)) {
+      clean[k] = sanitizeExcelCell(v);
+    }
+    return clean;
+  });
+}
+
+const MAX_EXCEL_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_EXCEL_SHEETS = 10;
+const MAX_EXCEL_ROWS_PER_SHEET = 500;
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function autoColWidths(rows: Record<string, unknown>[]): XLSX.ColInfo[] {
   if (rows.length === 0) return [];
   const keys = Object.keys(rows[0]);
@@ -169,12 +190,13 @@ export function exportFullWorkbook(data: {
   ];
 
   for (const sheet of sheets) {
+    const safeRows = sanitizeExcelRows(sheet.rows);
     const ws =
-      sheet.rows.length > 0
-        ? XLSX.utils.json_to_sheet(sheet.rows)
+      safeRows.length > 0
+        ? XLSX.utils.json_to_sheet(safeRows)
         : XLSX.utils.aoa_to_sheet([['بدون داده ثبت‌شده']]);
     setRtlSheet(ws);
-    ws['!cols'] = autoColWidths(sheet.rows);
+    ws['!cols'] = autoColWidths(safeRows);
     XLSX.utils.book_append_sheet(wb, ws, sheet.name);
   }
 
@@ -213,12 +235,13 @@ export function exportSingleTable(
     rows = dealsToRows(data.deals ?? []);
   }
 
+  const safeRows = sanitizeExcelRows(rows);
   const ws =
-    rows.length > 0
-      ? XLSX.utils.json_to_sheet(rows)
+    safeRows.length > 0
+      ? XLSX.utils.json_to_sheet(safeRows)
       : XLSX.utils.aoa_to_sheet([['بدون داده ثبت‌شده']]);
   setRtlSheet(ws);
-  ws['!cols'] = autoColWidths(rows);
+  ws['!cols'] = autoColWidths(safeRows);
   XLSX.utils.book_append_sheet(wb, ws, sheetTitle);
   XLSX.writeFile(wb, `Sangnegar-${tableName}-${getTodayIso()}.xlsx`);
 }
@@ -226,19 +249,27 @@ export function exportSingleTable(
 export async function parseExcelFile(
   file: File,
 ): Promise<{ sheetNames: string[]; rowsBySheet: Record<string, Record<string, string>[]> }> {
+  if (file.size > MAX_EXCEL_FILE_BYTES) {
+    throw new Error('حجم فایل اکسل نباید بیشتر از ۵ مگابایت باشد.');
+  }
   const buffer = await file.arrayBuffer();
-  const wb = XLSX.read(buffer, { type: 'array' });
-  const rowsBySheet: Record<string, Record<string, string>[]> = {};
-  for (const name of wb.SheetNames) {
+  const wb = XLSX.read(buffer, { type: 'array', cellFormula: false, cellHTML: false });
+  const sheetNames = wb.SheetNames.slice(0, MAX_EXCEL_SHEETS);
+  const rowsBySheet: Record<string, Record<string, string>[]> = Object.create(null);
+  for (const name of sheetNames) {
+    if (DANGEROUS_KEYS.has(name)) continue;
     const ws = wb.Sheets[name];
-    const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });
+    if (!ws) continue;
+    const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' }).slice(0, MAX_EXCEL_ROWS_PER_SHEET);
     rowsBySheet[name] = json.map((row) => {
       const normalized: Record<string, string> = {};
       for (const [k, v] of Object.entries(row)) {
-        normalized[String(k).trim()] = String(v ?? '').trim();
+        const key = String(k).trim();
+        if (!key || DANGEROUS_KEYS.has(key)) continue;
+        normalized[key] = String(v ?? '').trim();
       }
       return normalized;
     });
   }
-  return { sheetNames: wb.SheetNames, rowsBySheet };
+  return { sheetNames: Object.keys(rowsBySheet), rowsBySheet };
 }

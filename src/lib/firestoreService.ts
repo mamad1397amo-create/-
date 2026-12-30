@@ -67,6 +67,26 @@ export function subscribeCollection<T>(
 }
 
 // --- Sanitizers synchronized with firebase-blueprint.json & firestore.rules ---
+function safeEnum<T extends string>(val: unknown, allowed: readonly T[], fallback: T): T {
+  const s = String(val ?? '');
+  return (allowed as readonly string[]).includes(s) ? (s as T) : fallback;
+}
+
+const SALE_TERMS_LIST = ['cash', 'check', 'consignment', 'mixed'] as const;
+const TRUST_LEVEL_LIST = ['excellent', 'good', 'fair', 'review'] as const;
+const ACTIVITY_TYPE_LIST = ['project', 'distributor', 'warehouse', 'contractor', 'exporter'] as const;
+const PAYMENT_TERMS_LIST = ['cash', 'check', 'barter', 'mixed'] as const;
+const STONE_CATEGORY_LIST = ['travertine', 'marble', 'crystal', 'granite', 'onyx', 'limestone', 'other'] as const;
+const PRODUCT_FORM_LIST = ['block', 'slab', 'tile', 'step', 'paver'] as const;
+const FINISH_LIST = ['polished', 'honed', 'leathered', 'flamed', 'bushhammered', 'raw'] as const;
+const SORT_GRADE_LIST = ['super', 'premium', 'grade1', 'grade2', 'mixed'] as const;
+const INVENTORY_STATUS_LIST = ['available', 'reserved', 'soldout'] as const;
+const INQUIRY_STATUS_LIST = ['new', 'quoting', 'sent', 'converted', 'rejected', 'no_response'] as const;
+const SETTLEMENT_STATUS_LIST = ['unsettled', 'partial', 'check_pending', 'overdue', 'settled'] as const;
+const REMINDER_TARGET_LIST = ['supplier', 'buyer', 'inventory', 'inquiry', 'deal', 'custom'] as const;
+const REMINDER_PRIORITY_LIST = ['low', 'normal', 'high'] as const;
+const REMINDER_STATUS_LIST = ['pending', 'snoozed', 'done'] as const;
+
 export function sanitizeSupplierPayload(
   input: Omit<Supplier, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
   uid: string,
@@ -77,16 +97,16 @@ export function sanitizeSupplierPayload(
     contactPerson: clampStr(input.contactPerson, LIMITS.contactPerson),
     phone: clampStr(input.phone, LIMITS.phone),
     city: clampStr(input.city, LIMITS.city),
-    products: (input.products || [])
-      .map((p) => clampStr(p, 80))
+    products: (Array.isArray(input.products) ? input.products : [])
+      .map((p) => clampStr(String(p ?? ''), 80))
       .filter(Boolean)
       .slice(0, LIMITS.maxArrayItems),
-    stoneTypes: (input.stoneTypes || [])
-      .map((s) => clampStr(s, 80))
+    stoneTypes: (Array.isArray(input.stoneTypes) ? input.stoneTypes : [])
+      .map((s) => clampStr(String(s ?? ''), 80))
       .filter(Boolean)
       .slice(0, LIMITS.maxArrayItems),
-    saleTerms: input.saleTerms,
-    trustLevel: input.trustLevel,
+    saleTerms: safeEnum(input.saleTerms, SALE_TERMS_LIST, 'mixed'),
+    trustLevel: safeEnum(input.trustLevel, TRUST_LEVEL_LIST, 'good'),
     inventorySummary: clampStr(input.inventorySummary, LIMITS.inventorySummary),
     lastInquiryDate: sanitizeDateInput(input.lastInquiryDate),
     notes: clampStr(input.notes, LIMITS.notes),
@@ -105,12 +125,12 @@ export function sanitizeBuyerPayload(
     companyName: clampStr(input.companyName, LIMITS.companyName),
     contactPerson: clampStr(input.contactPerson, LIMITS.contactPerson),
     phone: clampStr(input.phone, LIMITS.phone),
-    activityType: input.activityType,
+    activityType: safeEnum(input.activityType, ACTIVITY_TYPE_LIST, 'distributor'),
     neededProducts: clampStr(input.neededProducts, LIMITS.neededProducts),
     typicalVolume: clampStr(input.typicalVolume, LIMITS.typicalVolume),
     priceMin,
     priceMax,
-    paymentTerms: input.paymentTerms,
+    paymentTerms: safeEnum(input.paymentTerms, PAYMENT_TERMS_LIST, 'mixed'),
     deliveryLocation: clampStr(input.deliveryLocation, LIMITS.deliveryLocation),
     transactionHistory: clampStr(input.transactionHistory, LIMITS.transactionHistory),
     lastPriceUpdateDate: sanitizeDateInput(input.lastPriceUpdateDate),
@@ -133,15 +153,15 @@ export function sanitizeInventoryPayload(
   return {
     ownerId: uid,
     stoneName: clampStr(input.stoneName, LIMITS.stoneName),
-    stoneCategory: input.stoneCategory,
+    stoneCategory: safeEnum(input.stoneCategory, STONE_CATEGORY_LIST, 'other'),
     supplierId: clampStr(input.supplierId, 128).replace(/[^a-zA-Z0-9_-]/g, ''),
     supplierName: clampStr(input.supplierName, LIMITS.companyName),
     quarryOrigin: clampStr(input.quarryOrigin, LIMITS.quarryOrigin),
-    productForm: input.productForm,
-    finish: input.finish,
+    productForm: safeEnum(input.productForm, PRODUCT_FORM_LIST, 'slab'),
+    finish: safeEnum(input.finish, FINISH_LIST, 'polished'),
     dimensions: clampStr(input.dimensions, LIMITS.dimensions),
     thicknessMm: clampNum(input.thicknessMm, 0, LIMITS.maxThickness),
-    sortGrade: input.sortGrade,
+    sortGrade: safeEnum(input.sortGrade, SORT_GRADE_LIST, 'mixed'),
     quantity: clampNum(input.quantity, 0, LIMITS.maxVolume),
     areaSqm: clampNum(input.areaSqm, 0, LIMITS.maxVolume),
     appearanceNotes: clampStr(input.appearanceNotes, LIMITS.appearanceNotes),
@@ -149,7 +169,7 @@ export function sanitizeInventoryPayload(
     location: clampStr(input.location, LIMITS.location),
     unitPrice: clampNum(input.unitPrice, 0, LIMITS.maxMoney),
     stockConfirmedDate: sanitizeDateInput(input.stockConfirmedDate),
-    status: input.status,
+    status: safeEnum(input.status, INVENTORY_STATUS_LIST, 'available'),
     imageDataUrl: sanitizeImageDataUrl(input.imageDataUrl),
   };
 }
@@ -158,7 +178,9 @@ export function sanitizeInquiryPayload(
   input: Omit<Inquiry, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
   uid: string,
 ) {
-  const quotes: SupplierQuote[] = (input.supplierQuotes || [])
+  const rawQuotes = Array.isArray(input.supplierQuotes) ? input.supplierQuotes : [];
+  const quotes: SupplierQuote[] = rawQuotes
+    .filter((q): q is SupplierQuote => Boolean(q) && typeof q === 'object')
     .slice(0, LIMITS.maxArrayItems)
     .map((q) => ({
       supplierName: clampStr(q.supplierName, LIMITS.companyName),
@@ -181,7 +203,7 @@ export function sanitizeInquiryPayload(
     sentDate: sanitizeDateInput(input.sentDate),
     nextFollowUpDate: sanitizeDateInput(input.nextFollowUpDate),
     customerResponse: clampStr(input.customerResponse, LIMITS.customerResponse),
-    status: input.status,
+    status: safeEnum(input.status, INQUIRY_STATUS_LIST, 'new'),
   };
 }
 
@@ -207,7 +229,7 @@ export function sanitizeDealPayload(
     checkDate: sanitizeDateInput(input.checkDate),
     dueDate: sanitizeDateInput(input.dueDate),
     checkNumber: clampStr(input.checkNumber, LIMITS.checkNumber),
-    settlementStatus: input.settlementStatus,
+    settlementStatus: safeEnum(input.settlementStatus, SETTLEMENT_STATUS_LIST, 'unsettled'),
     notes: clampStr(input.notes, LIMITS.notes),
   };
 }
@@ -220,13 +242,13 @@ export function sanitizeReminderPayload(
     ownerId: uid,
     title: clampStr(input.title, LIMITS.reminderTitle) || 'یادآور پیگیری',
     notes: clampStr(input.notes, LIMITS.reminderNotes),
-    targetType: input.targetType || 'custom',
+    targetType: safeEnum(input.targetType, REMINDER_TARGET_LIST, 'custom'),
     targetId: clampStr(input.targetId, 128).replace(/[^a-zA-Z0-9_-]/g, ''),
     targetLabel: clampStr(input.targetLabel, LIMITS.targetLabel),
     dueDate: sanitizeDateInput(input.dueDate) || getTodayIso(),
     dueTime: sanitizeTimeInput(input.dueTime, '09:00'),
-    priority: input.priority || 'normal',
-    status: input.status || 'pending',
+    priority: safeEnum(input.priority, REMINDER_PRIORITY_LIST, 'normal'),
+    status: safeEnum(input.status, REMINDER_STATUS_LIST, 'pending'),
     lastNotifiedAt: clampStr(input.lastNotifiedAt, 40),
   };
 }

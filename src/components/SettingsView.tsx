@@ -198,12 +198,24 @@ export function SettingsView({
   const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      onToast('error', 'حجم فایل پشتیبان نباید بیشتر از ۱۵ مگابایت باشد.');
+      if (backupInputRef.current) backupInputRef.current.value = '';
+      return;
+    }
     setRestoring(true);
     try {
       const text = await file.text();
-      const json = JSON.parse(text);
-      if (!json || typeof json !== 'object') {
+      const json = JSON.parse(text) as Record<string, unknown>;
+      if (!json || typeof json !== 'object' || Array.isArray(json)) {
         throw new Error('bad');
+      }
+      const hasKnownArray = ['suppliers', 'buyers', 'inventory', 'inquiries', 'deals', 'reminders'].some((k) =>
+        Array.isArray(json[k]),
+      );
+      if (!hasKnownArray) {
+        onToast('error', 'ساختار فایل پشتیبان با فرمت سنگ‌نگار مطابقت ندارد.');
+        return;
       }
       await onRestoreBackup(json);
       if (backupInputRef.current) backupInputRef.current.value = '';

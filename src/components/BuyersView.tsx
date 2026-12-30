@@ -9,7 +9,7 @@ import {
   PAYMENT_TERMS_LABELS,
   PaymentTerms,
 } from '../types/crm';
-import { daysDiffFromToday, formatCompactToman, formatJalali, formatJalaliDateTime, getTodayIso, toPersianDigits } from '../lib/jalali';
+import { daysDiffFromToday, formatCompactToman, formatJalali, formatJalaliDateTime, getTodayIso, toLatinDigits, toPersianDigits } from '../lib/jalali';
 import { exportSingleTable } from '../lib/excel';
 import { Drawer } from './Drawer';
 import { createEmptyInlineReminder, InlineReminderDraft, InlineReminderSection } from './InlineReminderSection';
@@ -258,7 +258,7 @@ export function BuyersView({
                       <div className="text-xs text-[#1C1B19]">{b.contactPerson || '—'}</div>
                       {b.phone ? (
                         <a
-                          href={`tel:${b.phone.replace(/\s+/g, '')}`}
+                          href={`tel:${toLatinDigits(b.phone).replace(/[^\d+]/g, '')}`}
                           className="mt-0.5 block text-xs font-mono text-[#1F4E46] hover:underline tabular-nums"
                           dir="ltr"
                         >

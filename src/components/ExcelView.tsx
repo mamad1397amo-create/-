@@ -46,8 +46,11 @@ export function ExcelView({
       setParsed(result);
       setSelectedSheet(result.sheetNames[0]);
       onToast('success', `فایل با ${toPersianDigits(result.sheetNames.length)} برگ خوانده شد.`);
-    } catch {
-      onToast('error', 'خواندن فایل اکسل ناموفق بود. از فرمت xlsx یا csv استفاده کنید.');
+    } catch (err) {
+      const msg = err instanceof Error && err.message.includes('مگابایت')
+        ? err.message
+        : 'خواندن فایل اکسل ناموفق بود. از فرمت xlsx یا csv استفاده کنید.';
+      onToast('error', msg);
     }
   };
 

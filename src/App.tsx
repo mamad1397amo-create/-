@@ -278,16 +278,42 @@ function CrmWorkspace({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Subscribe to all 5 owner-scoped collections when in cloud mode
+  // Subscribe to all owner-scoped collections when in cloud mode
   useEffect(() => {
     if (isLocalMode || !user) return;
     const uid = user.uid;
-    const onErr = () => pushToast('error', 'خطا در دریافت اطلاعات از پایگاه داده ابری.');
+    let offlineToastShown = false;
+    let genericToastShown = false;
+
+    const onErr = (err?: Error) => {
+      const msg = err?.message || '';
+      const isUnavailable =
+        msg.includes('unavailable') ||
+        msg.includes('offline') ||
+        msg.includes('Could not reach Cloud Firestore') ||
+        (typeof navigator !== 'undefined' && !navigator.onLine);
+      if (isUnavailable) {
+        if (!offlineToastShown) {
+          offlineToastShown = true;
+          pushToast(
+            'error',
+            'اتصال به پایگاه داده ابری برقرار نشد؛ برنامه از حافظه کش آفلاین استفاده می‌کند و پس از اتصال خودکار همگام می‌شود.',
+          );
+        }
+        return;
+      }
+      if (!genericToastShown) {
+        genericToastShown = true;
+        pushToast('error', 'خطا در دریافت اطلاعات از پایگاه داده ابری.');
+      }
+    };
 
     const u1 = subscribeCollection<Supplier>(
       'suppliers',
       uid,
       (items) => {
+        offlineToastShown = false;
+        genericToastShown = false;
         setCloudSuppliers(items);
         setLoadedFlags((f) => ({ ...f, suppliers: true }));
       },
@@ -335,9 +361,7 @@ function CrmWorkspace({
       (items) => {
         setCloudReminders(items);
       },
-      () => {
-        pushToast('error', 'دریافت هشدارهای زمان‌بندی‌شده از فضای ابری انجام نشد.');
-      },
+      onErr,
     );
 
     return () => {
@@ -464,87 +488,122 @@ function CrmWorkspace({
     reminders?: Array<Record<string, unknown>>;
   }) => {
     if (guardDemoWrite()) return;
+    const rawSuppliers = Array.isArray(payload.suppliers) ? payload.suppliers : [];
+    const rawBuyers = Array.isArray(payload.buyers) ? payload.buyers : [];
+    const rawInventory = Array.isArray(payload.inventory) ? payload.inventory : [];
+    const rawInquiries = Array.isArray(payload.inquiries) ? payload.inquiries : [];
+    const rawDeals = Array.isArray(payload.deals) ? payload.deals : [];
+    const rawReminders = Array.isArray(payload.reminders) ? payload.reminders : [];
+
+    const validSuppliers = rawSuppliers
+      .filter((s) => s && typeof s === 'object')
+      .map((s) => sanitizeSupplierPayload(s as unknown as Omit<Supplier, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid))
+      .filter((s) => s.companyName.length > 0);
+    const validBuyers = rawBuyers
+      .filter((b) => b && typeof b === 'object')
+      .map((b) => sanitizeBuyerPayload(b as unknown as Omit<Buyer, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid))
+      .filter((b) => b.companyName.length > 0);
+    const validInventory = rawInventory
+      .filter((i) => i && typeof i === 'object')
+      .map((i) => sanitizeInventoryPayload(i as unknown as Omit<InventoryItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid))
+      .filter((i) => i.stoneName.length > 0);
+    const validInquiries = rawInquiries
+      .filter((q) => q && typeof q === 'object')
+      .map((q) => sanitizeInquiryPayload(q as unknown as Omit<Inquiry, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid))
+      .filter((q) => q.requestedProduct.length > 0);
+    const validDeals = rawDeals
+      .filter((d) => d && typeof d === 'object')
+      .map((d) => sanitizeDealPayload(d as unknown as Omit<Deal, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid))
+      .filter((d) => d.title.length > 0);
+    const validReminders = rawReminders
+      .filter((r) => r && typeof r === 'object')
+      .map((r) => sanitizeReminderPayload(r as unknown as Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid))
+      .filter((r) => r.title.length > 0);
+
     let count = 0;
     if (isLocalMode) {
       let next = localDb;
-      for (const s of (payload.suppliers || []).slice(0, 200)) {
-        next = createLocalItem(next, 'suppliers', 'sup', sanitizeSupplierPayload(s as unknown as Omit<Supplier, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid));
+      for (const s of validSuppliers.slice(0, 200)) {
+        const res = createLocalItemWithId(next, 'suppliers', 'sup', s);
+        if (!res.ok) break;
+        next = res.db;
         count++;
       }
-      for (const b of (payload.buyers || []).slice(0, 200)) {
-        next = createLocalItem(next, 'buyers', 'buy', sanitizeBuyerPayload(b as unknown as Omit<Buyer, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid));
+      for (const b of validBuyers.slice(0, 200)) {
+        const res = createLocalItemWithId(next, 'buyers', 'buy', b);
+        if (!res.ok) break;
+        next = res.db;
         count++;
       }
-      for (const i of (payload.inventory || []).slice(0, 200)) {
-        next = createLocalItem(next, 'inventory', 'inv', sanitizeInventoryPayload(i as unknown as Omit<InventoryItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid));
+      for (const i of validInventory.slice(0, 200)) {
+        const res = createLocalItemWithId(next, 'inventory', 'inv', i);
+        if (!res.ok) break;
+        next = res.db;
         count++;
       }
-      for (const q of (payload.inquiries || []).slice(0, 200)) {
-        next = createLocalItem(next, 'inquiries', 'inq', sanitizeInquiryPayload(q as unknown as Omit<Inquiry, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid));
+      for (const q of validInquiries.slice(0, 200)) {
+        const res = createLocalItemWithId(next, 'inquiries', 'inq', q);
+        if (!res.ok) break;
+        next = res.db;
         count++;
       }
-      for (const d of (payload.deals || []).slice(0, 200)) {
-        next = createLocalItem(next, 'deals', 'dl', sanitizeDealPayload(d as unknown as Omit<Deal, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid));
+      for (const d of validDeals.slice(0, 200)) {
+        const res = createLocalItemWithId(next, 'deals', 'dl', d);
+        if (!res.ok) break;
+        next = res.db;
         count++;
       }
-      for (const r of (payload.reminders || []).slice(0, 200)) {
-        next = createLocalItem(next, 'reminders', 'rem', sanitizeReminderPayload(r as unknown as Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid));
+      for (const r of validReminders.slice(0, 200)) {
+        const res = createLocalItemWithId(next, 'reminders', 'rem', r);
+        if (!res.ok) break;
+        next = res.db;
         count++;
       }
       setLocalDb(next);
-      pushToast('success', `${toPersianDigits(count)} رکورد از فایل پشتیبان بازیابی شد.`);
+      if (count > 0) {
+        pushToast('success', `${toPersianDigits(count)} رکورد از فایل پشتیبان بازیابی شد.`);
+      } else {
+        pushToast('error', 'رکورد معتبری برای بازیابی پیدا نشد یا حافظه دستگاه پر است.');
+      }
       return;
     }
 
-    for (const s of (payload.suppliers || []).slice(0, 100)) {
-      await createRecord(
-        'suppliers',
-        'sup',
-        sanitizeSupplierPayload(s as unknown as Omit<Supplier, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid),
+    try {
+      for (const s of validSuppliers.slice(0, 100)) {
+        await createRecord('suppliers', 'sup', s);
+        count++;
+      }
+      for (const b of validBuyers.slice(0, 100)) {
+        await createRecord('buyers', 'buy', b);
+        count++;
+      }
+      for (const i of validInventory.slice(0, 100)) {
+        await createRecord('inventory', 'inv', i);
+        count++;
+      }
+      for (const q of validInquiries.slice(0, 100)) {
+        await createRecord('inquiries', 'inq', q);
+        count++;
+      }
+      for (const d of validDeals.slice(0, 100)) {
+        await createRecord('deals', 'dl', d);
+        count++;
+      }
+      for (const r of validReminders.slice(0, 100)) {
+        await createRecord('reminders', 'rem', r);
+        count++;
+      }
+      if (count > 0) {
+        pushToast('success', `${toPersianDigits(count)} رکورد از فایل پشتیبان بازیابی شد.`);
+      } else {
+        pushToast('error', 'رکورد معتبری در فایل پشتیبان یافت نشد.');
+      }
+    } catch {
+      pushToast(
+        'error',
+        `بازیابی بعد از ${toPersianDigits(count)} رکورد متوقف شد. اتصال اینترنت و تأیید ایمیل حساب ابری را بررسی کنید.`,
       );
-      count++;
     }
-    for (const b of (payload.buyers || []).slice(0, 100)) {
-      await createRecord(
-        'buyers',
-        'buy',
-        sanitizeBuyerPayload(b as unknown as Omit<Buyer, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid),
-      );
-      count++;
-    }
-    for (const i of (payload.inventory || []).slice(0, 100)) {
-      await createRecord(
-        'inventory',
-        'inv',
-        sanitizeInventoryPayload(i as unknown as Omit<InventoryItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid),
-      );
-      count++;
-    }
-    for (const q of (payload.inquiries || []).slice(0, 100)) {
-      await createRecord(
-        'inquiries',
-        'inq',
-        sanitizeInquiryPayload(q as unknown as Omit<Inquiry, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid),
-      );
-      count++;
-    }
-    for (const d of (payload.deals || []).slice(0, 100)) {
-      await createRecord(
-        'deals',
-        'dl',
-        sanitizeDealPayload(d as unknown as Omit<Deal, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid),
-      );
-      count++;
-    }
-    for (const r of (payload.reminders || []).slice(0, 100)) {
-      await createRecord(
-        'reminders',
-        'rem',
-        sanitizeReminderPayload(r as unknown as Omit<CustomReminder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, activeUid),
-      );
-      count++;
-    }
-    pushToast('success', `${toPersianDigits(count)} رکورد از فایل پشتیبان بازیابی شد.`);
   };
 
   // --- CRUD Handlers ---
@@ -562,14 +621,11 @@ function CrmWorkspace({
         pushToast('success', 'اطلاعات تأمین‌کننده به‌روزرسانی شد.');
         return id;
       } else {
-        let createdId: string | null = null;
-        setLocalDb((prev) => {
-          const res = createLocalItemWithId(prev, 'suppliers', 'sup', payload);
-          createdId = res.id;
-          return res.db;
-        });
+        const res = createLocalItemWithId(localDb, 'suppliers', 'sup', payload);
+        if (!res.ok) return null;
+        setLocalDb(res.db);
         pushToast('success', 'تأمین‌کننده جدید روی دستگاه ثبت شد.');
-        return createdId;
+        return res.id;
       }
     }
     try {
@@ -619,14 +675,11 @@ function CrmWorkspace({
         pushToast('success', 'اطلاعات خریدار به‌روزرسانی شد.');
         return id;
       } else {
-        let createdId: string | null = null;
-        setLocalDb((prev) => {
-          const res = createLocalItemWithId(prev, 'buyers', 'buy', payload);
-          createdId = res.id;
-          return res.db;
-        });
+        const res = createLocalItemWithId(localDb, 'buyers', 'buy', payload);
+        if (!res.ok) return null;
+        setLocalDb(res.db);
         pushToast('success', 'خریدار جدید روی دستگاه ثبت شد.');
-        return createdId;
+        return res.id;
       }
     }
     try {
@@ -676,14 +729,11 @@ function CrmWorkspace({
         pushToast('success', 'اطلاعات موجودی به‌روزرسانی شد.');
         return id;
       } else {
-        let createdId: string | null = null;
-        setLocalDb((prev) => {
-          const res = createLocalItemWithId(prev, 'inventory', 'inv', payload);
-          createdId = res.id;
-          return res.db;
-        });
+        const res = createLocalItemWithId(localDb, 'inventory', 'inv', payload);
+        if (!res.ok) return null;
+        setLocalDb(res.db);
         pushToast('success', 'قلم موجودی جدید روی دستگاه ثبت شد.');
-        return createdId;
+        return res.id;
       }
     }
     try {
@@ -715,7 +765,11 @@ function CrmWorkspace({
       setLocalDb((prev) => updateLocalItem(prev, 'inventory', inventoryId, updateFields));
       return;
     }
-    await updateRecord('inventory', inventoryId, updateFields);
+    try {
+      await updateRecord('inventory', inventoryId, updateFields);
+    } catch {
+      pushToast('error', 'ثبت تصویر روی محصول انجام نشد.');
+    }
   };
 
   const confirmInventoryToday = async (id: string) => {
@@ -747,14 +801,11 @@ function CrmWorkspace({
         pushToast('success', 'استعلام به‌روزرسانی شد.');
         return id;
       } else {
-        let createdId: string | null = null;
-        setLocalDb((prev) => {
-          const res = createLocalItemWithId(prev, 'inquiries', 'inq', payload);
-          createdId = res.id;
-          return res.db;
-        });
+        const res = createLocalItemWithId(localDb, 'inquiries', 'inq', payload);
+        if (!res.ok) return null;
+        setLocalDb(res.db);
         pushToast('success', 'استعلام جدید روی دستگاه ثبت شد.');
-        return createdId;
+        return res.id;
       }
     }
     try {
@@ -798,18 +849,15 @@ function CrmWorkspace({
         pushToast('success', 'معامله به‌روزرسانی شد.');
         return id;
       } else {
-        let createdId: string | null = null;
-        setLocalDb((prev) => {
-          const res = createLocalItemWithId(prev, 'deals', 'dl', payload);
-          createdId = res.id;
-          let next = res.db;
-          if (sourceInquiry && sourceInquiry.status !== 'converted') {
-            next = updateLocalItem(next, 'inquiries', sourceInquiry.id, { status: 'converted' });
-          }
-          return next;
-        });
+        const res = createLocalItemWithId(localDb, 'deals', 'dl', payload);
+        if (!res.ok) return null;
+        let next = res.db;
+        if (sourceInquiry && sourceInquiry.status !== 'converted') {
+          next = updateLocalItem(next, 'inquiries', sourceInquiry.id, { status: 'converted' });
+        }
+        setLocalDb(next);
         pushToast('success', 'معامله جدید در دفتر مالی دستگاه ثبت شد.');
-        return createdId;
+        return res.id;
       }
     }
     try {
@@ -867,33 +915,44 @@ function CrmWorkspace({
         return;
       }
       const payload = sanitizeReminderPayload(data, activeUid);
+      const existingRem = id ? realReminders.find((r) => r.id === id) : undefined;
+      const scheduleChanged =
+        existingRem && (existingRem.dueDate !== payload.dueDate || existingRem.dueTime !== payload.dueTime);
+      const finalPayload = scheduleChanged ? { ...payload, lastNotifiedAt: '' } : payload;
       if (isLocalMode) {
         if (id) {
-          const { ownerId: _o, ...updateFields } = payload;
+          const { ownerId: _o, ...updateFields } = finalPayload;
           void _o;
           setLocalDb((prev) => updateLocalItem(prev, 'reminders', id, updateFields));
           pushToast('success', 'هشدار به‌روزرسانی شد.');
         } else {
-          setLocalDb((prev) => createLocalItem(prev, 'reminders', 'rem', payload));
-          pushToast('success', `هشدار برای ${formatJalali(payload.dueDate)} ساعت ${formatTimeFa(payload.dueTime)} ثبت شد.`);
+          let ok = false;
+          setLocalDb((prev) => {
+            const res = createLocalItemWithId(prev, 'reminders', 'rem', finalPayload);
+            ok = res.ok;
+            return res.db;
+          });
+          if (ok) {
+            pushToast('success', `هشدار برای ${formatJalali(finalPayload.dueDate)} ساعت ${formatTimeFa(finalPayload.dueTime)} ثبت شد.`);
+          }
         }
         return;
       }
       try {
         if (id) {
-          const { ownerId: _o, ...updateFields } = payload;
+          const { ownerId: _o, ...updateFields } = finalPayload;
           void _o;
           await updateRecord('reminders', id, updateFields);
           pushToast('success', 'هشدار به‌روزرسانی شد.');
         } else {
-          await createRecord('reminders', 'rem', payload);
-          pushToast('success', `هشدار برای ${formatJalali(payload.dueDate)} ساعت ${formatTimeFa(payload.dueTime)} ثبت شد.`);
+          await createRecord('reminders', 'rem', finalPayload);
+          pushToast('success', `هشدار برای ${formatJalali(finalPayload.dueDate)} ساعت ${formatTimeFa(finalPayload.dueTime)} ثبت شد.`);
         }
       } catch {
         pushToast('error', 'ذخیره هشدار انجام نشد. اگر با ایمیل وارد شده‌اید ابتدا ایمیل خود را تأیید کنید.');
       }
     },
-    [activeUid, demoMode, isLocalMode, pushToast],
+    [activeUid, demoMode, isLocalMode, pushToast, realReminders],
   );
 
   const createInlineReminder = useCallback(
@@ -1738,7 +1797,6 @@ export default function App() {
       return;
     }
     let cancelled = false;
-    void testConnection();
     // Fast safety timeout so users on restricted networks reach Local Mode without waiting
     const timer = setTimeout(() => {
       if (!cancelled) setAuthReady(true);
@@ -1747,6 +1805,9 @@ export default function App() {
       if (!cancelled) {
         setUser(u);
         setAuthReady(true);
+        if (u) {
+          void testConnection();
+        }
       }
       clearTimeout(timer);
     });

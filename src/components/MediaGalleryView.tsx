@@ -136,6 +136,10 @@ export function MediaGalleryView({ inventory, onSetInventoryImage, onToast }: Me
       const isVid = file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(file.name);
       const isImg = file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(file.name);
       if (!isVid && !isImg) continue;
+      if (file.size > 50 * 1024 * 1024) {
+        onToast('error', `حجم فایل «${file.name}» بیش از ۵۰ مگابایت است و ذخیره نشد.`);
+        continue;
+      }
 
       const item: MediaVaultItem = {
         id: `med_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
